@@ -203,8 +203,11 @@ namespace CenterPoint
                 string up = Environment.GetEnvironmentVariable("USERPROFILE");
                 string la = Environment.GetEnvironmentVariable("LOCALAPPDATA");
                 if (!string.IsNullOrEmpty(up)) cands.Add(Path.Combine(up, "platform-tools", "adb.exe"));
+                if (!string.IsNullOrEmpty(up)) cands.Add(Path.Combine(up, "Downloads", "platform-tools", "adb.exe"));
+                if (!string.IsNullOrEmpty(up)) cands.Add(Path.Combine(up, "Desktop", "platform-tools", "adb.exe"));
                 if (!string.IsNullOrEmpty(la)) cands.Add(Path.Combine(la, "Android", "Sdk", "platform-tools", "adb.exe"));
                 if (!string.IsNullOrEmpty(up)) cands.Add(Path.Combine(up, "AppData", "Local", "Android", "Sdk", "platform-tools", "adb.exe"));
+                foreach (var drv in new[] { "C", "D", "E" }) { try { cands.Add(drv + ":\\platform-tools\\adb.exe"); } catch { } }
                 try { cands.Add(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "adb.exe")); } catch { }
                 try { cands.Add(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "platform-tools", "adb.exe")); } catch { }
                 string path = Environment.GetEnvironmentVariable("PATH") ?? "";
