@@ -4,6 +4,7 @@ using System;
 using System.Diagnostics;
 using System.Net.Http;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -124,17 +125,25 @@ namespace CenterPoint
                         var root = doc.RootElement;
                         if (root.TryGetProperty("tag_name", out var t)) tag = t.GetString() ?? "";
                         if (root.TryGetProperty("html_url", out var h)) htmlUrl = h.GetString() ?? "";
-                        // ابحث عن ملف exe ضمن مرفقات الإصدار للتحديث التلقائي
+                        // نختار ملف التحديث المناسب لهذا الجهاز بالاسم الكامل (32 بت أو 64 بت) ويا بصمته
+                        string wantExe = UpdateExeAssetName().ToLowerInvariant();
+                        string wantSha = UpdateShaAssetName().ToLowerInvariant();
                         if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
                             foreach (var a in assets.EnumerateArray())
                             {
                                 string nm = a.TryGetProperty("name", out var an) ? (an.GetString() ?? "") : "";
                                 string low = nm.ToLowerInvariant();
-                                if (low.EndsWith(".exe") && a.TryGetProperty("browser_download_url", out var du))
+                                if (low == wantExe && a.TryGetProperty("browser_download_url", out var du))
                                     exeUrl = du.GetString() ?? "";
-                                else if (low.EndsWith(".sha256") && a.TryGetProperty("browser_download_url", out var ds))
+                                else if (low == wantSha && a.TryGetProperty("browser_download_url", out var ds))
                                     sha256Url = ds.GetString() ?? "";
                             }
+                        if (exeUrl != "" && sha256Url == "")
+                        {
+                            // بدون بصمة ما نثبّت تلقائياً — نفتح صفحة التحميل اليدوي بدلها
+                            CpLog("WARN", "الإصدار " + tag + " ما بيه بصمة للملف " + wantExe + " — التحديث التلقائي متوقف لهذا الإصدار.");
+                            exeUrl = "";
+                        }
                     }
                     string latest = (tag ?? "").TrimStart('v', 'V').Trim();
                     if (string.IsNullOrWhiteSpace(latest))
@@ -176,6 +185,14 @@ namespace CenterPoint
                         "التحديثات", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
+
+        // أسماء ملفات التحديث بالإصدار (لازم تطابق build.yml):
+        //   64 بت: CenterPoint-Transfer.exe + CenterPoint-Transfer.exe.sha256
+        //   32 بت: CenterPoint-Transfer-x86.exe.update + CenterPoint-Transfer-x86.exe.update.hash
+        // ملفات 32 بت أسماؤها ما تنتهي بـ .exe/.sha256 حتى النسخ القديمة (13.8 وقبل) ما تختارها بالغلط.
+        static bool IsX86Build() { return RuntimeInformation.ProcessArchitecture == Architecture.X86; }
+        static string UpdateExeAssetName() { return IsX86Build() ? "CenterPoint-Transfer-x86.exe.update" : "CenterPoint-Transfer.exe"; }
+        static string UpdateShaAssetName() { return IsX86Build() ? "CenterPoint-Transfer-x86.exe.update.hash" : "CenterPoint-Transfer.exe.sha256"; }
 
         // مقارنة إصدارين "a.b.c" — صحيح لو latest أحدث من cur
         static bool IsNewer(string latest, string cur)
@@ -232,8 +249,13 @@ namespace CenterPoint
                     var bytes = await http.GetByteArrayAsync(exeUrl);
                     System.IO.File.WriteAllBytes(tmpNew, bytes);
 
-                    // تحقق تشفيري من بصمة SHA-256 قبل التشغيل
-                    if (!string.IsNullOrEmpty(sha256Url))
+                    // تحقق تشفيري من بصمة SHA-256 قبل التشغيل — إلزامي: بدون بصمة صحيحة ما يتثبت شي
+                    if (string.IsNullOrEmpty(sha256Url))
+                    {
+                        try { System.IO.File.Delete(tmpNew); } catch { }
+                        CpLog("ERR", "لا توجد بصمة منشورة لهذا الإصدار — أُلغي التحديث.");
+                        throw new Exception("ما لگينا بصمة (SHA-256) لملف التحديث، فأُلغي التثبيت لحمايتك.");
+                    }
                     {
                         string expectedRaw = "";
                         try { expectedRaw = await http.GetStringAsync(sha256Url); } catch { }
@@ -247,18 +269,20 @@ namespace CenterPoint
                         using (var sha = System.Security.Cryptography.SHA256.Create())
                             actual = BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
 
-                        if (expected.Length == 64 && expected != actual)
+                        if (expected.Length != 64 || !System.Text.RegularExpressions.Regex.IsMatch(expected, "^[0-9a-f]{64}$"))
+                        {
+                            try { System.IO.File.Delete(tmpNew); } catch { }
+                            CpLog("ERR", "بصمة التحديث غير صالحة أو ما انقرت — أُلغي التحديث.");
+                            throw new Exception("تعذّرت قراءة بصمة ملف التحديث (SHA-256)، فأُلغي التثبيت لحمايتك.");
+                        }
+                        if (expected != actual)
                         {
                             try { System.IO.File.Delete(tmpNew); } catch { }
                             CpLog("ERR", "فشل تحقق بصمة التحديث: متوقّع " + expected.Substring(0, 12) + "… ≠ فعلي " + actual.Substring(0, 12) + "…");
                             throw new Exception("فشل التحقق من بصمة ملف التحديث (SHA-256). أُلغي التثبيت لحمايتك.");
                         }
-                        if (expected.Length == 64)
-                            CpLog("INFO", "تحقق البصمة ناجح (SHA-256) — الملف سليم.");
-                        else
-                            CpLog("WARN", "تعذّر قراءة بصمة صالحة — تابع دون تحقق.");
+                        CpLog("INFO", "تحقق البصمة ناجح (SHA-256) — الملف سليم.");
                     }
-                    else CpLog("WARN", "لا توجد بصمة منشورة لهذا الإصدار — تابع دون تحقق تشفيري.");
                 }
                 if (new System.IO.FileInfo(tmpNew).Length < 1024 * 100)
                     throw new Exception("ملف التحديث صغير/تالف.");
@@ -272,7 +296,9 @@ namespace CenterPoint
                 sb.AppendLine(":wait");
                 sb.AppendLine("tasklist /fi \"PID eq " + pid + "\" | find \"" + pid + "\" >nul && (ping -n 2 127.0.0.1 >nul & goto wait)");
                 sb.AppendLine("ping -n 2 127.0.0.1 >nul");
-                sb.AppendLine("copy /y \"" + tmpNew + "\" \"" + exePath + "\" >nul");
+                sb.AppendLine("copy /y \"" + exePath + "\" \"" + exePath + ".bak\" >nul");
+                sb.AppendLine("copy /y \"" + tmpNew + "\" \"" + exePath + "\" >nul || copy /y \"" + exePath + ".bak\" \"" + exePath + "\" >nul");
+                sb.AppendLine("del \"" + tmpNew + "\" >nul 2>&1");
                 sb.AppendLine("start \"\" \"" + exePath + "\"");
                 sb.AppendLine("del \"%~f0\"");
                 System.IO.File.WriteAllText(bat, sb.ToString(), new System.Text.UTF8Encoding(false));
@@ -284,7 +310,7 @@ namespace CenterPoint
             }
             catch (Exception ex)
             {
-                try { baseTitle = "CENTER POINT TRANSFER V12.0.0 PRO - سنتر بوينت"; Text = baseTitle; } catch { }
+                try { baseTitle = "CENTER POINT TRANSFER V" + CurrentVersion() + " PRO - سنتر بوينت"; Text = baseTitle; } catch { }
                 ErrBox("تعذّر التحديث التلقائي: " + ex.Message + "\r\nيمكنك التحميل يدوياً من صفحة الإصدار.");
                 OpenUrl(!string.IsNullOrWhiteSpace(htmlUrl) ? htmlUrl : "https://github.com/" + GhOwner + "/" + GhRepo + "/releases/latest");
             }

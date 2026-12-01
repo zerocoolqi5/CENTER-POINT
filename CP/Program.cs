@@ -523,7 +523,7 @@ namespace CenterPoint
         TextBox repairResult, repMgrResult, repFlResult, repFlPartition, repUnlockResult, repMgrModel;
         string repMgrPath = "", repFlPath = "";
         System.Windows.Forms.Timer monTimer; Button monBtn; Label monStatus; bool monOn; string monLast = "";
-        System.Windows.Forms.Timer perfTimer; string baseTitle = "CENTER POINT TRANSFER V13.8.0 PRO - سنتر بوينت";
+        System.Windows.Forms.Timer perfTimer; string baseTitle = "CENTER POINT TRANSFER V13.9.0 PRO - سنتر بوينت";
 
         // عناصر قسم فحص USB
         Button usbScanBtn, usbToolsBtn, usbSaveBtn;
@@ -644,7 +644,7 @@ namespace CenterPoint
 
         public MainForm()
         {
-            Text = "CENTER POINT TRANSFER V13.8.0 PRO - سنتر بوينت";
+            Text = "CENTER POINT TRANSFER V13.9.0 PRO - سنتر بوينت";
             RightToLeft = RightToLeft.Yes;
             RightToLeftLayout = false;
             ClientSize = new Size(1040, 710);
@@ -677,6 +677,7 @@ namespace CenterPoint
             BuildBizPage();
             BuildSamsungPage();
             BuildFwPage();
+            BuildStorePage();
             BuildSettingsPage();
             BuildHomePage();
 
@@ -726,6 +727,7 @@ namespace CenterPoint
             foreach (var p in AllPages()) if (p != null) p.Size = new Size(w - 180, h);
             if (webHome != null) webHome.Size = new Size(w - 180, h);
             if (webFallback != null) webFallback.Size = new Size(w - 180, h);
+            if (pageStore != null) pageStore.Size = new Size(w - 180, h);
         }
 
         // ============ القائمة الجانبية ============
@@ -763,7 +765,7 @@ namespace CenterPoint
             biDash.Click += (s, e) => ShowPage("dash");
 
             // ===== إدارة الأجهزة =====
-            MakeSideHeader("إدارة الأجهزة", 152);
+            MakeSideHeader("نقل الهواتف", 152);
             biInfo = MakeSideButton("📱  معلومات الجهاز", 182);
             biInfo.Click += (s, e) => ShowPage("info");
             biGallery = MakeSideButton("🖼  معرض الصور", 226);
@@ -791,7 +793,7 @@ namespace CenterPoint
             biMtp.Click += (s, e) => ShowPage("mtp");
 
             // ===== تشخيص الأعطال =====
-            MakeSideHeader("تشخيص الأعطال", 652);
+            MakeSideHeader("الصيانة والأدوات", 652);
             biRepair = MakeSideButton("🔧  مركز الإصلاح", 682);
             biRepair.Click += (s, e) => ShowPage("repair");
             biProtect = MakeSideButton("🛡  حماية البيانات", 726);
@@ -817,7 +819,7 @@ namespace CenterPoint
             biReports.Click += (s, e) => ShowPage("reports");
 
             // ===== الزبائن والفواتير =====
-            MakeSideHeader("الزبائن والفواتير", 1108);
+            MakeSideHeader("إدارة المحل", 1108);
             biCust = MakeSideButton("👥  الزبائن", 1138);
             biCust.Click += (s, e) => ShowPage("customers");
             biInvoice = MakeSideButton("🧾  الفواتير", 1182);
@@ -829,8 +831,14 @@ namespace CenterPoint
             biBiz = MakeSideButton("📈  التقارير المالية", 1314);
             biBiz.Click += (s, e) => ShowPage("biz");
 
+            // ===== المتجر الإلكتروني (لوحة إدارة المتجر داخل البرنامج) =====
+            MakeSideHeader("المتجر الإلكتروني", 1358);
+            biStore = MakeSideButton("🛒  إدارة المتجر", 1388);
+            biStore.Click += (s, e) => ShowPage("store");
+            Tr(biStore, "🛒  إدارة المتجر", "🛒  Store Admin");
+
             // ===== الإعدادات =====
-            biSettings = MakeSideButton("⚙  الإعدادات", 1358);
+            biSettings = MakeSideButton("⚙  الإعدادات", 1446);
             biSettings.Click += (s, e) => ShowPage("settings");
 
             Tr(biInfo, "📱  معلومات الجهاز", "📱  Device Info");
@@ -850,7 +858,7 @@ namespace CenterPoint
 
             var footer = new Label
             {
-                Text = "CENTER POINT\nV13.8.0 PRO",
+                Text = "CENTER POINT\nV13.9.0 PRO",
                 ForeColor = Color.FromArgb(120, 140, 180), BackColor = SIDE,
                 Location = new Point(10, 610), Size = new Size(160, 40),
                 TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Arial", 8),
@@ -964,6 +972,7 @@ namespace CenterPoint
             if (pageSamsung != null) pageSamsung.Visible = (name == "samsung");
             if (pageFw != null) pageFw.Visible = (name == "fw");
             if (pageSettings != null) pageSettings.Visible = (name == "settings");
+            if (pageStore != null) { pageStore.Visible = (name == "store"); if (name == "store") StoreShown(); }
             SideActive(biInfo, name == "info");
             SideActive(biTransfer, name == "transfer");
             SideActive(biGallery, name == "gallery");
@@ -989,6 +998,7 @@ namespace CenterPoint
             if (biSamsung != null) SideActive(biSamsung, name == "samsung");
             if (biFw != null) SideActive(biFw, name == "fw");
             if (biSettings != null) SideActive(biSettings, name == "settings");
+            if (biStore != null) SideActive(biStore, name == "store");
             if (web) { PostWeb(JsonSerializer.Serialize(new { type = "view", name = name })); if (name == "transfer") SendXferDevices(); }
             if (name == "info") LoadInfo();
             if (name == "mtp") MtpDetect();
@@ -3950,7 +3960,7 @@ namespace CenterPoint
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 try
                 {
-                    File.WriteAllText(dlg.FileName, "CENTER POINT TRANSFER V13.8.0 PRO\r\n" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n\r\n" + content, new UTF8Encoding(true));
+                    File.WriteAllText(dlg.FileName, "CENTER POINT TRANSFER V13.9.0 PRO\r\n" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n\r\n" + content, new UTF8Encoding(true));
                     LogOp("تم حفظ تقرير تشخيص USB");
                     MessageBox.Show("تم حفظ التقرير بنجاح.", "CENTER POINT", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }

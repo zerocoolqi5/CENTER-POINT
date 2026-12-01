@@ -22,20 +22,34 @@ jobs:
       - name: Publish single-file exe
         run: dotnet publish CP/CenterPoint.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
 
+      # نسخة 32 بت لأجهزة ويندوز القديمة. اسم ملف التحديث ما ينتهي بـ .exe حتى النسخ القديمة (13.8 وقبل) ما تختاره بالغلط
+      - name: Publish single-file exe (x86 / 32-bit)
+        run: dotnet publish CP/CenterPoint.csproj -c Release -r win-x86 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish-x86
+
       - name: Write version file
         shell: bash
-        run: echo "${GITHUB_REF_NAME#v}" > publish/version.txt
+        run: |
+          echo "${GITHUB_REF_NAME#v}" > publish/version.txt
+          echo "${GITHUB_REF_NAME#v}" > publish-x86/version.txt
 
       - name: Compute SHA-256 fingerprint
         shell: pwsh
         run: |
           $h = (Get-FileHash publish/CenterPoint-Transfer.exe -Algorithm SHA256).Hash.ToLower()
           "$h  CenterPoint-Transfer.exe" | Out-File -FilePath publish/CenterPoint-Transfer.exe.sha256 -Encoding ascii -NoNewline
-          Write-Host "SHA-256: $h"
+          Write-Host "SHA-256 x64: $h"
+          New-Item -ItemType Directory -Force -Path upd | Out-Null
+          Copy-Item publish-x86/CenterPoint-Transfer.exe upd/CenterPoint-Transfer-x86.exe.update
+          $h86 = (Get-FileHash upd/CenterPoint-Transfer-x86.exe.update -Algorithm SHA256).Hash.ToLower()
+          "$h86  CenterPoint-Transfer-x86.exe.update" | Out-File -FilePath upd/CenterPoint-Transfer-x86.exe.update.hash -Encoding ascii -NoNewline
+          Write-Host "SHA-256 x86: $h86"
+          if (-not (Test-Path publish/CenterPoint-Transfer.exe.sha256) -or -not (Test-Path upd/CenterPoint-Transfer-x86.exe.update.hash)) { throw "fingerprint files missing" }
 
       - name: Package full zip (exe + ui)
         shell: pwsh
-        run: Compress-Archive -Path publish/* -DestinationPath "CenterPoint-Transfer-${{ github.ref_name }}.zip" -Force
+        run: |
+          Compress-Archive -Path publish/* -DestinationPath "CenterPoint-Transfer-${{ github.ref_name }}.zip" -Force
+          Compress-Archive -Path publish-x86/* -DestinationPath "CenterPoint-Transfer-x86-${{ github.ref_name }}.zip" -Force
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -46,3 +60,6 @@ jobs:
             publish/CenterPoint-Transfer.exe.sha256
             publish/version.txt
             CenterPoint-Transfer-${{ github.ref_name }}.zip
+            upd/CenterPoint-Transfer-x86.exe.update
+            upd/CenterPoint-Transfer-x86.exe.update.hash
+            CenterPoint-Transfer-x86-${{ github.ref_name }}.zip
