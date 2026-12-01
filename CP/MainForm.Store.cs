@@ -30,7 +30,7 @@ namespace CenterPoint
         {
             get
             {
-                string d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CenterPoint", "StoreWebView2");
+                string d = StoreDataDirPath;
                 try { Directory.CreateDirectory(d); } catch { }
                 return d;
             }
@@ -88,6 +88,15 @@ namespace CenterPoint
             try
             {
                 storeStatus.Text = "⏳ جاري التحميل...";
+                if (File.Exists(StoreLogoutPendingFile) && !WipeStoreDataDir())
+                {
+                    // الجلسة القديمة بعدها موجودة: ما نفتح اللوحة حتى ما يرجع الحساب مفتوح
+                    CpLog("WARN", "المتجر: تعذّر مسح الجلسة المعلّقة");
+                    storeStarted = false; storeStatus.Text = "";
+                    storeFallback.Text = "لازم تسد البرنامج وتفتحه حتى يكمل تسجيل الخروج.";
+                    storeFallback.Visible = true; storeFallback.BringToFront();
+                    return;
+                }
                 webStore = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BG };
                 pageStore.Controls.Add(webStore);
                 webStore.BringToFront();
@@ -186,18 +195,78 @@ namespace CenterPoint
         }
 
         // تسجيل خروج كامل: يمسح جلسة الدخول المحفوظة بهذي الحاسبة ويرجع لصفحة الدخول
-        async Task StoreLogout()
+        // ملف علامة: إذا فشل مسح الجلسة، تنمسح كاملة بأول تشغيل جاي قبل ما تنفتح النافذة
+        static string StoreLogoutPendingFile
         {
-            if (webStore == null || webStore.CoreWebView2 == null) return;
-            if (MessageBox.Show("تسجيل الخروج من لوحة المتجر على هذي الحاسبة؟", "المتجر الإلكتروني", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CenterPoint", "store_logout.pending"); }
+        }
+
+        static string StoreDataDirPath
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CenterPoint", "StoreWebView2"); }
+        }
+
+        // يمسح مجلد جلسة المتجر بالكامل (فقط والنافذة مو شغالة)
+        static bool WipeStoreDataDir()
+        {
             try
             {
-                await webStore.CoreWebView2.Profile.ClearBrowsingDataAsync(
-                    CoreWebView2BrowsingDataKinds.AllDomStorage | CoreWebView2BrowsingDataKinds.Cookies);
-                CpLog("INFO", "المتجر: تسجيل خروج ومسح الجلسة");
+                if (Directory.Exists(StoreDataDirPath)) Directory.Delete(StoreDataDirPath, true);
+                try { File.Delete(StoreLogoutPendingFile); } catch { }
+                return true;
             }
-            catch (Exception ex) { CpLog("WARN", "المتجر: مسح الجلسة — " + ex.Message); }
-            StoreReload();
+            catch { return false; }
+        }
+
+        // تسجيل خروج كامل: يمسح جلسة الدخول المحفوظة بهذي الحاسبة. ما يگول «تم» إلا إذا المسح نجح فعلاً.
+        async Task StoreLogout()
+        {
+            if (MessageBox.Show("تسجيل الخروج من لوحة المتجر على هذي الحاسبة؟", "المتجر الإلكتروني", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            bool ok = false;
+            var wv = (webStore != null) ? webStore.CoreWebView2 : null;
+            if (wv == null)
+            {
+                // النافذة ما انفتحت بهذا التشغيل: المجلد مو مقفول، نمسحه مباشرة
+                ok = WipeStoreDataDir();
+            }
+            else
+            {
+                try
+                {
+                    await wv.Profile.ClearBrowsingDataAsync(
+                        CoreWebView2BrowsingDataKinds.AllDomStorage | CoreWebView2BrowsingDataKinds.Cookies);
+                    ok = true;
+                }
+                catch (Exception ex) { CpLog("WARN", "المتجر: مسح الجلسة (الطريقة 1) — " + ex.Message); }
+                if (!ok)
+                {
+                    try
+                    {
+                        await wv.ExecuteScriptAsync("try{localStorage.clear();sessionStorage.clear();}catch(e){}");
+                        wv.CookieManager.DeleteAllCookies();
+                        ok = true;
+                    }
+                    catch (Exception ex) { CpLog("WARN", "المتجر: مسح الجلسة (الطريقة 2) — " + ex.Message); }
+                }
+            }
+
+            if (ok)
+            {
+                CpLog("INFO", "المتجر: تسجيل خروج ومسح الجلسة");
+                if (wv != null) StoreReload();
+                MessageBox.Show("تم تسجيل الخروج من لوحة المتجر على هذي الحاسبة.", "المتجر الإلكتروني", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            else
+            {
+                // ما نگول «تم» والحساب بعده مفتوح: نسد النافذة ونخلي المسح الكامل لأول تشغيل جاي
+                try { Directory.CreateDirectory(Path.GetDirectoryName(StoreLogoutPendingFile)); File.WriteAllText(StoreLogoutPendingFile, DateTime.Now.ToString("s")); } catch { }
+                try { if (webStore != null) { webStore.Visible = false; webStore.Dispose(); webStore = null; } } catch { }
+                storeStarted = false; storeStatus.Text = "";
+                storeFallback.Text = "ما گدرت أسجّل الخروج بالكامل.\n\nسد البرنامج وافتحه، والجلسة تنمسح تلقائياً قبل ما تنفتح اللوحة.";
+                storeFallback.Visible = true; storeFallback.BringToFront();
+                CpLog("ERR", "المتجر: فشل تسجيل الخروج — الجلسة تنمسح بالتشغيل الجاي");
+                MessageBox.Show("ما گدرت أسجّل الخروج بالكامل.\nسد البرنامج وافتحه، والجلسة تنمسح تلقائياً.", "المتجر الإلكتروني", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         }
     }
 }
