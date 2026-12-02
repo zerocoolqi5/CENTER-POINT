@@ -170,7 +170,12 @@ namespace CenterPoint
                             var ch = MessageBox.Show("يتوفّر إصدار جديد: " + latest + "\r\nالإصدار الحالي: " + cur +
                                 "\r\n\r\nنعم = تحديث تلقائي كامل (يُغلق البرنامج، يُحدّث، ويُعاد فتحه)\r\nلا = فتح صفحة التحميل يدوياً",
                                 "تحديث متوفّر", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Information);
-                            if (ch == DialogResult.Yes) { await DownloadAndInstall(exeUrl, latest, htmlUrl, sha256Url); return; }
+                            if (ch == DialogResult.Yes)
+                            {
+                                // 13.9.1: ممكن بدأت عملية نقل وهذي الرسالة مفتوحة — ما نثبّت وسط عملية
+                                if (opBusy) { MessageBox.Show("بدأت عملية (" + opName + ") — سيُطلب التحديث بعد انتهائها. استخدم «فحص التحديثات» من الإعدادات لاحقاً.", "التحديثات", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+                                await DownloadAndInstall(exeUrl, latest, htmlUrl, sha256Url); return;
+                            }
                             if (ch == DialogResult.No) OpenUrl(htmlUrl != "" ? htmlUrl : "https://github.com/" + GhOwner + "/" + GhRepo + "/releases/latest");
                         }
                         else
@@ -313,6 +318,13 @@ namespace CenterPoint
                 sb.AppendLine("del \"%~f0\"");
                 System.IO.File.WriteAllText(bat, sb.ToString(), new System.Text.UTF8Encoding(false));
 
+                // 13.9.1: آخر تحقق قبل الإغلاق — لا نغلق البرنامج وسط نقل/نسخ جارٍ
+                if (opBusy)
+                {
+                    try { System.IO.File.Delete(tmpNew); } catch { }
+                    try { System.IO.File.Delete(bat); } catch { }
+                    throw new Exception("بدأت عملية (" + opName + ") أثناء التنزيل — أُجّل التثبيت حتى لا تنقطع. أعد فحص التحديثات بعد انتهائها.");
+                }
                 CpLog("INFO", "تثبيت التحديث " + version + " وإعادة التشغيل");
                 Process.Start(new ProcessStartInfo { FileName = bat, UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden });
                 try { Application.Exit(); } catch { }
