@@ -138,10 +138,10 @@ namespace CenterPoint
                 CpLog("WARN", "المتجر: قسم غير معروف — نفتح لوحة الإدارة");
                 view = StoreViewAdmin;
             }
-            bool changed = view != storeView;
             storeView = view;
             ShowPage("store");
-            if (changed && webStore != null && webStore.CoreWebView2 != null) StoreReload();
+            // نفتح القسم دائماً، حتى لو نفس الزر: المستخدم ممكن تنقّل داخل الصفحة وصار بقسم ثاني
+            if (webStore != null && webStore.CoreWebView2 != null) StoreReload();
         }
 
         // تمييز زر المتجر/الصيانة/إدارة المحل المفتوح بالقائمة الجانبية (تُستدعى من ShowPage)
