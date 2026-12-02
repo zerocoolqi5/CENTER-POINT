@@ -834,11 +834,14 @@ namespace CenterPoint
             // ===== المتجر الإلكتروني (لوحة إدارة المتجر داخل البرنامج) =====
             MakeSideHeader("المتجر الإلكتروني", 1358);
             biStore = MakeSideButton("🛒  إدارة المتجر", 1388);
-            biStore.Click += (s, e) => ShowPage("store");
+            biStore.Click += (s, e) => StoreGo(false);
             Tr(biStore, "🛒  إدارة المتجر", "🛒  Store Admin");
+            biStoreRepairs = MakeSideButton("🛠  مركز الصيانة", 1432);
+            biStoreRepairs.Click += (s, e) => StoreGo(true);
+            Tr(biStoreRepairs, "🛠  مركز الصيانة", "🛠  Maintenance Center");
 
             // ===== الإعدادات =====
-            biSettings = MakeSideButton("⚙  الإعدادات", 1446);
+            biSettings = MakeSideButton("⚙  الإعدادات", 1490);
             biSettings.Click += (s, e) => ShowPage("settings");
 
             Tr(biInfo, "📱  معلومات الجهاز", "📱  Device Info");
@@ -998,7 +1001,8 @@ namespace CenterPoint
             if (biSamsung != null) SideActive(biSamsung, name == "samsung");
             if (biFw != null) SideActive(biFw, name == "fw");
             if (biSettings != null) SideActive(biSettings, name == "settings");
-            if (biStore != null) SideActive(biStore, name == "store");
+            if (biStore != null) SideActive(biStore, name == "store" && !storeOnRepairs);
+            if (biStoreRepairs != null) SideActive(biStoreRepairs, name == "store" && storeOnRepairs);
             if (web) { PostWeb(JsonSerializer.Serialize(new { type = "view", name = name })); if (name == "transfer") SendXferDevices(); }
             if (name == "info") LoadInfo();
             if (name == "mtp") MtpDetect();

@@ -31,6 +31,7 @@ namespace CenterPoint
         // ===== الإعدادات المحلية (تبقى على كل جهاز): التحديث التلقائي + مجلد البيانات المشترك =====
         bool _settingsLoaded = false, _autoUpdate = true;
         string _dataDir = "";
+        string _storeUrl = ""; // رابط المتجر البديل (يدوي، اختياري) — فارغ = الافتراضي
         // app_settings.json محلي دائماً (يحمل إعداد مجلد البيانات نفسه) — لا يُنقل للمجلد المشترك
         string AutoUpdatePath { get => System.IO.Path.Combine(LocalExportsDir, "app_settings.json"); }
 
@@ -47,6 +48,12 @@ namespace CenterPoint
             set { _dataDir = value ?? ""; _settingsLoaded = true; SaveSettings(); }
         }
 
+        // "storeUrl" بملف app_settings.json — يتحقق منه MainForm.Store.cs (ValidStoreBase)
+        string StoreUrlSetting
+        {
+            get { if (!_settingsLoaded) LoadSettings(); return _storeUrl; }
+        }
+
         void LoadSettings()
         {
             _settingsLoaded = true;
@@ -57,6 +64,8 @@ namespace CenterPoint
                     {
                         if (doc.RootElement.TryGetProperty("autoUpdate", out var v)) _autoUpdate = v.GetBoolean();
                         if (doc.RootElement.TryGetProperty("dataDir", out var dd)) _dataDir = dd.GetString() ?? "";
+                        if ((doc.RootElement.TryGetProperty("storeUrl", out var su) || doc.RootElement.TryGetProperty("StoreUrl", out su))
+                            && su.ValueKind == JsonValueKind.String) _storeUrl = su.GetString() ?? "";
                     }
             }
             catch { }
@@ -67,7 +76,8 @@ namespace CenterPoint
             try
             {
                 string json = "{\"autoUpdate\":" + (_autoUpdate ? "true" : "false") +
-                              ",\"dataDir\":" + System.Text.Json.JsonSerializer.Serialize(_dataDir ?? "") + "}";
+                              ",\"dataDir\":" + System.Text.Json.JsonSerializer.Serialize(_dataDir ?? "") +
+                              (string.IsNullOrEmpty(_storeUrl) ? "" : ",\"storeUrl\":" + System.Text.Json.JsonSerializer.Serialize(_storeUrl)) + "}";
                 System.IO.File.WriteAllText(AutoUpdatePath, json, new System.Text.UTF8Encoding(false));
             }
             catch { }

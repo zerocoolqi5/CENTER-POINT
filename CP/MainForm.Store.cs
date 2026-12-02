@@ -17,11 +17,43 @@ namespace CenterPoint
 {
     public partial class MainForm
     {
-        // رابط لوحة إدارة المتجر — نفس الرابط المنشور على Netlify
-        const string StoreHost = "centerpoint-tech.netlify.app";
-        const string StoreAdminUrl = "https://" + StoreHost + "/admin.html";
+        // رابط المتجر الافتراضي (Cloudflare Workers). يتغيّر بدون إصدار جديد: "storeUrl" بملف app_settings.json
+        const string StoreDefaultBase = "https://centerpoint-tech.zerocooliq5.workers.dev";
+        string _storeBase;
 
-        Panel pageStore; Button biStore;
+        // الرابط الفعلي: الإعداد إذا صالح، وإلا الافتراضي (ينقرا مرة وحدة بكل تشغيل)
+        string StoreBase
+        {
+            get
+            {
+                if (_storeBase == null)
+                {
+                    string custom = StoreUrlSetting;
+                    string b = ValidStoreBase(custom);
+                    if (b == null && !string.IsNullOrWhiteSpace(custom)) CpLog("WARN", "المتجر: رابط storeUrl غير صالح — نستخدم الرابط الافتراضي");
+                    _storeBase = b ?? StoreDefaultBase;
+                }
+                return _storeBase;
+            }
+        }
+        string StoreHost { get { return new Uri(StoreBase).IdnHost; } }
+        string StoreAdminUrl { get { return StoreBase + "/admin.html"; } }
+        string StoreRepairsUrl { get { return StoreBase + "/repairs.html"; } }
+        string StoreCurrentUrl { get { return storeOnRepairs ? StoreRepairsUrl : StoreAdminUrl; } }
+
+        // تحقق صارم: https مطلق + اسم نطاق، بلا اسم مستخدم/كلمة سر، بلا منفذ غير الافتراضي، بلا مسار أو استعلام
+        static string ValidStoreBase(string s)
+        {
+            Uri u;
+            if (string.IsNullOrWhiteSpace(s) || !Uri.TryCreate(s.Trim(), UriKind.Absolute, out u)) return null;
+            if (u.Scheme != Uri.UriSchemeHttps || !u.IsDefaultPort || u.UserInfo.Length != 0) return null;
+            if (u.HostNameType != UriHostNameType.Dns || u.IdnHost.Length == 0) return null;
+            if (u.AbsolutePath != "/" || u.Query.Length != 0 || u.Fragment.Length != 0) return null;
+            return "https://" + u.IdnHost;
+        }
+
+        Panel pageStore; Button biStore, biStoreRepairs;
+        bool storeOnRepairs = false; // false = لوحة الإدارة، true = مركز الصيانة
         WebView2 webStore; Label storeFallback, storeStatus;
         bool storeStarted = false;
 
@@ -53,7 +85,7 @@ namespace CenterPoint
             btnReload.Click += (s, e) => StoreReload();
             Tr(btnReload, "🔄 تحديث", "🔄 Reload");
             var btnBrowser = StoreBarButton("🌐 فتح بالمتصفح", 124);
-            btnBrowser.Click += (s, e) => OpenUrl(StoreAdminUrl);
+            btnBrowser.Click += (s, e) => OpenUrl(StoreCurrentUrl);
             Tr(btnBrowser, "🌐 فتح بالمتصفح", "🌐 Open in browser");
             var btnLogout = StoreBarButton("🚪 تسجيل خروج", 236);
             btnLogout.Click += async (s, e) => await StoreLogout();
@@ -81,6 +113,15 @@ namespace CenterPoint
         void StoreShown()
         {
             if (!storeStarted) { storeStarted = true; InitStoreWeb(); }
+        }
+
+        // من القائمة الجانبية: لوحة الإدارة أو مركز الصيانة — نفس النافذة المعزولة
+        void StoreGo(bool repairs)
+        {
+            bool changed = repairs != storeOnRepairs;
+            storeOnRepairs = repairs;
+            ShowPage("store");
+            if (changed && webStore != null && webStore.CoreWebView2 != null) StoreReload();
         }
 
         async void InitStoreWeb()
@@ -147,8 +188,8 @@ namespace CenterPoint
                         CpLog("WARN", "المتجر: تعذّر التحميل — " + e.WebErrorStatus);
                     }
                 };
-                wv.Navigate(StoreAdminUrl);
-                CpLog("INFO", "المتجر: فتح لوحة الإدارة");
+                wv.Navigate(StoreCurrentUrl);
+                CpLog("INFO", "المتجر: فتح " + StoreCurrentUrl);
             }
             catch (Exception ex)
             {
@@ -160,15 +201,15 @@ namespace CenterPoint
             }
         }
 
-        static bool IsStoreUrl(string uri)
+        bool IsStoreUrl(string uri)
         {
             Uri u;
             if (!Uri.TryCreate(uri ?? "", UriKind.Absolute, out u)) return false;
-            return u.Scheme == Uri.UriSchemeHttps && string.Equals(u.Host, StoreHost, StringComparison.OrdinalIgnoreCase);
+            return u.Scheme == Uri.UriSchemeHttps && u.IsDefaultPort && string.Equals(u.IdnHost, StoreHost, StringComparison.OrdinalIgnoreCase);
         }
 
         // صفحات داخلية تحتاجها اللوحة نفسها (تنزيل نسخة احتياطية، صور) — مسموحة بنفس النافذة بس
-        static bool IsInternalUrl(string uri)
+        bool IsInternalUrl(string uri)
         {
             string low = (uri ?? "").ToLowerInvariant();
             return low.StartsWith("about:blank") || low.StartsWith("blob:https://" + StoreHost + "/") || low.StartsWith("data:");
@@ -188,7 +229,7 @@ namespace CenterPoint
             try
             {
                 storeFallback.Visible = false; storeStatus.Text = "⏳ جاري التحميل...";
-                if (webStore != null && webStore.CoreWebView2 != null) webStore.CoreWebView2.Navigate(StoreAdminUrl);
+                if (webStore != null && webStore.CoreWebView2 != null) webStore.CoreWebView2.Navigate(StoreCurrentUrl);
                 else { storeStarted = false; StoreShown(); }
             }
             catch (Exception ex) { CpLog("WARN", "المتجر: إعادة التحميل — " + ex.Message); }
