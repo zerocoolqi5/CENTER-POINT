@@ -39,7 +39,21 @@ namespace CenterPoint
         string StoreHost { get { return new Uri(StoreBase).IdnHost; } }
         string StoreAdminUrl { get { return StoreBase + "/admin.html"; } }
         string StoreRepairsUrl { get { return StoreBase + "/repairs.html"; } }
-        string StoreCurrentUrl { get { return storeOnRepairs ? StoreRepairsUrl : StoreAdminUrl; } }
+        // 13.10: «إدارة المحل (موحّد)» = أقسام لوحة الإدارة نفسها (/admin?view=X) بنفس النافذة المعزولة.
+        // القائمة ثابتة هنا وبالموقع (admin.html: DEEP_VIEWS) — أي اسم ثاني يرجع للوحة الرئيسية.
+        const string StoreViewAdmin = "";            // لوحة الإدارة (الرئيسية)
+        const string StoreViewRepairs = "@repairs";  // مركز الصيانة (repairs.html)
+        static readonly string[] StoreAdminViews = { "pos", "invoices", "customers", "stock", "orders" };
+        static bool IsStoreAdminView(string v) { return v != null && Array.IndexOf(StoreAdminViews, v) >= 0; }
+        string StoreCurrentUrl
+        {
+            get
+            {
+                if (storeView == StoreViewRepairs) return StoreRepairsUrl;
+                if (IsStoreAdminView(storeView)) return StoreBase + "/admin?view=" + Uri.EscapeDataString(storeView);
+                return StoreAdminUrl;
+            }
+        }
 
         // تحقق صارم: https مطلق + اسم نطاق، بلا اسم مستخدم/كلمة سر، بلا منفذ غير الافتراضي، بلا مسار أو استعلام
         static string ValidStoreBase(string s)
@@ -53,7 +67,8 @@ namespace CenterPoint
         }
 
         Panel pageStore; Button biStore, biStoreRepairs;
-        bool storeOnRepairs = false; // false = لوحة الإدارة، true = مركز الصيانة
+        Button biShopPos, biShopInvoices, biShopCustomers, biShopStock, biShopOrders; // إدارة المحل (موحّد)
+        string storeView = StoreViewAdmin; // القسم المفتوح بنافذة المتجر
         WebView2 webStore; Label storeFallback, storeStatus;
         bool storeStarted = false;
 
@@ -115,13 +130,31 @@ namespace CenterPoint
             if (!storeStarted) { storeStarted = true; InitStoreWeb(); }
         }
 
-        // من القائمة الجانبية: لوحة الإدارة أو مركز الصيانة — نفس النافذة المعزولة
-        void StoreGo(bool repairs)
+        // من القائمة الجانبية: لوحة الإدارة، مركز الصيانة، أو قسم من «إدارة المحل (موحّد)» — نفس النافذة المعزولة
+        void StoreGo(string view)
         {
-            bool changed = repairs != storeOnRepairs;
-            storeOnRepairs = repairs;
+            if (view != StoreViewAdmin && view != StoreViewRepairs && !IsStoreAdminView(view))
+            {
+                CpLog("WARN", "المتجر: قسم غير معروف — نفتح لوحة الإدارة");
+                view = StoreViewAdmin;
+            }
+            bool changed = view != storeView;
+            storeView = view;
             ShowPage("store");
             if (changed && webStore != null && webStore.CoreWebView2 != null) StoreReload();
+        }
+
+        // تمييز زر المتجر/الصيانة/إدارة المحل المفتوح بالقائمة الجانبية (تُستدعى من ShowPage)
+        void StoreSideActive(string page)
+        {
+            bool st = page == "store";
+            if (biStore != null) SideActive(biStore, st && storeView == StoreViewAdmin);
+            if (biStoreRepairs != null) SideActive(biStoreRepairs, st && storeView == StoreViewRepairs);
+            if (biShopPos != null) SideActive(biShopPos, st && storeView == "pos");
+            if (biShopInvoices != null) SideActive(biShopInvoices, st && storeView == "invoices");
+            if (biShopCustomers != null) SideActive(biShopCustomers, st && storeView == "customers");
+            if (biShopStock != null) SideActive(biShopStock, st && storeView == "stock");
+            if (biShopOrders != null) SideActive(biShopOrders, st && storeView == "orders");
         }
 
         async void InitStoreWeb()
