@@ -293,6 +293,7 @@ function send(cmd){ post({cmd:cmd}); }
 function nav(p){ post({cmd:'nav', page:p}); }
 function quick(k){ post({cmd:'quick', kind:k}); }
 function esc(s){ return (s==null?'':String(s)).replace(/[&<>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c];}); }
+function escAttr(s){ return esc(s).replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
 
 function showView(name){
   document.querySelectorAll('.view').forEach(function(v){ v.classList.remove('on'); });
@@ -346,7 +347,8 @@ function renderOps(list){ /* متوافق — السجل يظهر في قسم ا
 var XCATS = [
   {id:'photos', label:'الصور', ei:'🖼️', on:true,  names:['الصور والفيديو (DCIM)','صور الشاشة (Pictures)']},
   {id:'videos', label:'الفيديوهات', ei:'🎬', on:true, names:['الفيديوهات (Movies)']},
-  {id:'contacts', label:'الأسماء (جهات الاتصال)', ei:'👤', on:true, names:['جهات الاتصال / الأسماء']},
+  {id:'contacts', label:'الأسماء (جهات الاتصال)', ei:'👤', on:false, names:['جهات الاتصال / الأسماء'],
+   note:'مطفأة افتراضياً: الأسماء تنصدّر كملف vcf وتحتاج تضغط «استيراد» على الهاتف الهدف بنفسك. تشتغل بس من أندرويد متصل بـ ADB.'},
   {id:'audio', label:'الصوتيات', ei:'🎵', on:true, names:['الموسيقى (Music)','التسجيلات الصوتية (Recordings)']},
   {id:'docs', label:'الملفات والمستندات', ei:'📁', on:true, names:['المستندات (Documents)','التنزيلات (Download)']},
   {id:'other', label:'البيانات الأخرى (واتساب)', ei:'📦', on:false, names:['واتساب (WhatsApp)']}
@@ -354,7 +356,8 @@ var XCATS = [
 var xDevices = [];
 function renderCats(){
   document.getElementById('xcats').innerHTML = XCATS.map(function(c){
-    return '<div class="ci '+(c.on?'on':'')+'" onclick="xferToggle(\''+c.id+'\')"><div class="n"><span class="ei">'+c.ei+'</span>'+esc(c.label)+'</div><div class="ck">'+(c.on?'✓':'')+'</div></div>';
+    return '<div class="ci '+(c.on?'on':'')+'" onclick="xferToggle(\''+c.id+'\')"'+(c.note?' title="'+escAttr(c.note)+'"':'')+'><div class="n"><span class="ei">'+c.ei+'</span>'+esc(c.label)+'</div><div class="ck">'+(c.on?'✓':'')+'</div></div>'
+      + (c.note ? '<div style="font-size:11.5px;opacity:.75;margin:-2px 6px 8px;line-height:1.7">ℹ '+esc(c.note)+'</div>' : '');
   }).join('');
 }
 function xferToggle(id){ var c=XCATS.find(function(x){return x.id===id;}); if(c){ c.on=!c.on; renderCats(); } }
@@ -364,18 +367,22 @@ function xferSelAll(){
   document.getElementById('xselall').textContent = allOn ? '✓ تحديد الكل' : '✗ إلغاء الكل';
   renderCats();
 }
+/* 13.10: الأجهزة تُختار بالمعرّف (id) مو برقم القائمة — تحديث القائمة ما يبدّل الجهاز المختار */
+function xDevById(id){ for(var i=0;i<xDevices.length;i++){ if(xDevices[i].id===id) return xDevices[i]; } return null; }
 function renderXferDevices(list){
-  xDevices = list||[];
-  var opts = xDevices.map(function(d,i){ var ic=d.kind==='ios'?'🍎 ':(d.kind==='mtp'?'📟 ':'🤖 '); var tg=d.kind==='mtp'?' — MTP':(d.kind==='ios'?' — Apple':' — ADB'); return '<option value="'+i+'">'+ic+esc(d.model)+tg+'</option>'; }).join('');
   var s=document.getElementById('xsrc'), t=document.getElementById('xdst');
-  s.innerHTML = opts || '<option>لا يوجد جهاز</option>';
-  t.innerHTML = opts || '<option>لا يوجد جهاز</option>';
-  if(xDevices.length>=2){ s.value='0'; t.value='1'; }
+  var prevS=s.value, prevT=t.value;
+  xDevices = (list||[]).filter(function(d){ return d && d.id; });
+  var opts = xDevices.map(function(d){ var ic=d.kind==='ios'?'🍎 ':(d.kind==='mtp'?'📟 ':'🤖 '); var tg=d.kind==='mtp'?' — MTP':(d.kind==='ios'?' — Apple':' — ADB'); return '<option value="'+escAttr(d.id)+'">'+ic+esc(d.model)+tg+'</option>'; }).join('');
+  s.innerHTML = opts || '<option value="">لا يوجد جهاز</option>';
+  t.innerHTML = opts || '<option value="">لا يوجد جهاز</option>';
+  if(xDevById(prevS)) s.value=prevS; else if(xDevices.length>=1) s.value=xDevices[0].id;
+  if(xDevById(prevT) && prevT!==s.value) t.value=prevT;
+  else { var o=xDevices.filter(function(d){ return d.id!==s.value; })[0]; if(o) t.value=o.id; }
   xferDevChanged();
 }
 function xferDevChanged(){
-  var ti = parseInt(document.getElementById('xdst').value);
-  var d = xDevices[ti];
+  var d = xDevById(document.getElementById('xdst').value);
   var el = document.getElementById('xspace');
   if(d && d.storeTotal>0) el.innerHTML = d.storeFree+' GB <small>متاح / '+d.storeTotal+'</small>';
   else if(d && d.kind==='mtp') el.innerHTML = '<small>غير متاح عبر MTP</small>';
@@ -390,21 +397,23 @@ function capsOf(k){
 }
 function updateMode(){
   var box=document.getElementById('xmode'); if(!box) return;
-  var si=parseInt(document.getElementById('xsrc').value), ti=parseInt(document.getElementById('xdst').value);
-  var sd=xDevices[si], td=xDevices[ti];
+  var sd=xDevById(document.getElementById('xsrc').value), td=xDevById(document.getElementById('xdst').value);
   if(!sd||!td){ box.innerHTML=''; return; }
   var se=engOf(sd), te=engOf(td);
   box.innerHTML = '🔀 <b>المحرّك الموحّد:</b> المصدر <b>'+se+'</b> ← الوجهة <b>'+te+'</b><br>'+
-    '<span style="opacity:.85">يدعمه هذا النقل: '+capsOf(te)+'</span>';
+    (sd.info ? '<span>📱 المصدر: '+esc(sd.info)+'</span><br>' : '')+
+    (td.info ? '<span>📱 الوجهة: '+esc(td.info)+'</span><br>' : '')+
+    '<span style="opacity:.85">يدعمه هذا النقل: '+capsOf(te)+'</span>'+
+    (td.kind==='ios' ? '<br><span style="color:#ffb86b">⚠ للآيفون: الصور تنكتب بذاكرة الآيفون بس آبل ما تخليها تبين بتطبيق الصور تلقائياً — راح نحتفظ بنسخة بالكمبيوتر ونشرحلك شلون توصلها.</span>' : '');
 }
 function xferStart(){
-  var s=parseInt(document.getElementById('xsrc').value), t=parseInt(document.getElementById('xdst').value);
-  if(isNaN(s)||isNaN(t)){ toast('لا يوجد جهاز كافٍ'); return; }
+  var s=document.getElementById('xsrc').value, t=document.getElementById('xdst').value;
+  if(!xDevById(s)||!xDevById(t)){ toast('لا يوجد جهاز كافٍ'); return; }
   if(s===t){ toast('اختر جهازين مختلفين'); return; }
   var cats=[]; XCATS.forEach(function(c){ if(c.on) c.names.forEach(function(n){ cats.push(n); }); });
   if(cats.length===0){ toast('اختر نوع بيانات واحد على الأقل'); return; }
   document.getElementById('xstatus').textContent='جاري التحضير…';
-  post({cmd:'startTransfer', src:s, dst:t, cats:cats});
+  post({cmd:'startTransfer', srcId:s, dstId:t, cats:cats});
 }
 function xferRefresh(){ post({cmd:'refreshXfer'}); var st=document.getElementById('xstatus'); if(st) st.textContent='جاري تحديث الأجهزة…'; toast('يعيد فحص الأجهزة المتصلة'); }
 function xferCancel(){ post({cmd:'cancelTransfer'}); document.getElementById('xstatus').textContent='جاري الإلغاء…'; }
@@ -412,9 +421,9 @@ function setXProg(p){
   document.getElementById('xfill').style.width=(p.pct||0)+'%';
   document.getElementById('xpct').textContent=(p.pct||0)+'%';
   if(p.status) document.getElementById('xstatus').textContent=p.status;
-  document.getElementById('xdone').textContent='تم: '+(p.done||0)+' ملف';
+  document.getElementById('xdone').textContent='تم: '+(p.done||0)+(p.total?(' / '+p.total):'')+' ملف'+((p.fail||0)>0?(' · فشل '+p.fail):'');
   document.getElementById('xremain').textContent='المتبقي: '+(p.remaining||0)+' ملف';
-  document.getElementById('xcount').innerHTML=(p.done||0)+' <small>✓</small>';
+  document.getElementById('xcount').innerHTML=(p.ok!=null?p.ok:(p.done||0))+' <small>✓</small>';
   if(p.speed) document.getElementById('xspeed').innerHTML=p.speed+' <small>MB/s</small>';
   var eta=p.eta||0; document.getElementById('xeta').textContent = eta>0 ? ('المتبقّي ~'+(eta>=60?(Math.round(eta/60)+' دقيقة'):(eta+' ثانية'))) : '—';
   // مرآة مختصرة على الرئيسية
@@ -424,7 +433,7 @@ function setXProg(p){
 }
 
 var toastT;
-function toast(t){ var el=document.getElementById('toast'); el.textContent=t; el.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(function(){ el.classList.remove('show'); },2600); }
+function toast(t){ var el=document.getElementById('toast'); el.textContent=t; el.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(function(){ el.classList.remove('show'); },Math.max(2600,Math.min(15000,String(t||'').length*70))); }
 
 window.chrome.webview.addEventListener('message', function(e){
   var m; try{ m = typeof e.data==='string' ? JSON.parse(e.data) : e.data; }catch(err){ return; }
@@ -434,7 +443,13 @@ window.chrome.webview.addEventListener('message', function(e){
   else if(m.type==='view') showView(m.name||'home');
   else if(m.type==='xfer-devices') renderXferDevices(m.list||[]);
   else if(m.type==='xprog') setXProg(m);
-  else if(m.type==='xdone'){ setXProg({pct:100, status:m.status||'اكتمل', done:m.done||0, remaining:0}); if(m.toast) toast(m.toast); }
+  else if(m.type==='xdone'){
+    /* 13.10: 100% بس إذا خلص النقل فعلاً؛ الإلغاء/الخطأ يبيّن النسبة الحقيقية وعدد الناجح والفاشل */
+    var tot=m.total||0, ok=(m.ok!=null?m.ok:(m.done||0)), fl=m.fail||0;
+    var pc=(typeof m.pct==='number')?m.pct:100;
+    setXProg({pct:pc, status:m.status||'اكتمل', done:ok+fl, ok:ok, fail:fl, total:tot, remaining:Math.max(0,tot-ok-fl)});
+    if(m.toast) toast(m.toast);
+  }
 });
 
 renderCats();
