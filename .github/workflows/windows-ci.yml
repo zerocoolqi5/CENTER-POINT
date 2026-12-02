@@ -36,6 +36,9 @@ jobs:
       - name: UI/JS checks
         run: python CP/tests/check_ui_js.py
 
+      - name: Device-shell quoting checks (13.9.1)
+        run: python CP/tests/check_shell_quoting.py
+
       - name: Restore
         run: dotnet restore CP/CenterPoint.csproj
 

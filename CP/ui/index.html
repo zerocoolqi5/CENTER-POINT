@@ -7,16 +7,16 @@
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   :root{
-    --card:rgba(18,30,58,.72); --stroke:rgba(70,140,240,.38);
-    --txt:#eaf1ff; --muted:#9fb3d6; --blue:#2f8bff; --green:#2ee06a; --cyan:#2ff0ff;
+    --card:rgba(6,22,50,.85); --stroke:#1a2d52;
+    --txt:#eaf1ff; --muted:#9fb3d6; --blue:#FF8A00; --green:#2ee06a; --cyan:#FF8A00;
   }
   html,body{height:100%;}
   body{
     font-family:'Segoe UI',Tahoma,Arial,sans-serif; color:var(--txt);
     background:
-      radial-gradient(1200px 600px at 82% -10%, rgba(40,110,230,.28), transparent 60%),
+      radial-gradient(1200px 600px at 82% -10%, rgba(31,99,214,.16), transparent 60%),
       radial-gradient(900px 500px at 8% 115%, rgba(60,40,200,.18), transparent 60%),
-      linear-gradient(135deg,#060a14,#0a1228 55%,#070e22);
+      #010b1f;
     overflow-x:hidden; overflow-y:auto;
   }
   .wrap{ padding:16px; max-width:1160px; margin:0 auto; }
@@ -24,25 +24,25 @@
 
   /* ===== generic buttons ===== */
   .btn{ border:none; cursor:pointer; color:#fff; font-weight:700; font-family:inherit; border-radius:10px; padding:9px 16px; font-size:13px;
-    background:linear-gradient(135deg,#2f8bff,#1760d6); box-shadow:0 6px 18px rgba(30,100,230,.45); transition:.15s; }
+    background:linear-gradient(135deg,#FF8A00,#E07000); color:#04122b; box-shadow:0 6px 18px rgba(255,138,0,.3); transition:.15s; }
   .btn:hover{ filter:brightness(1.12); transform:translateY(-1px); }
-  .btn.g{ background:linear-gradient(135deg,#22c35e,#149048); box-shadow:0 6px 18px rgba(30,180,90,.4); }
-  .btn.r{ background:linear-gradient(135deg,#e5484d,#b5262b); box-shadow:0 6px 18px rgba(210,50,60,.4); }
-  .btn.ghost{ background:rgba(40,60,110,.5); box-shadow:none; border:1px solid var(--stroke); }
+  .btn.g{ color:#fff; background:linear-gradient(135deg,#22c35e,#149048); box-shadow:0 6px 18px rgba(30,180,90,.4); }
+  .btn.r{ color:#fff; background:linear-gradient(135deg,#e5484d,#b5262b); box-shadow:0 6px 18px rgba(210,50,60,.4); }
+  .btn.ghost{ color:#eaf1ff; background:rgba(40,60,110,.5); box-shadow:none; border:1px solid var(--stroke); }
 
   /* ===================== V13.8 HOME ===================== */
   .brand13{ display:flex; align-items:center; justify-content:space-between; padding:16px 22px; border-radius:18px; margin-bottom:16px;
-    background:linear-gradient(100deg,#07132b 0%,#0c2150 48%,#0a1a42 100%); border:1px solid rgba(70,150,255,.45);
-    box-shadow:0 0 0 1px rgba(60,150,255,.12), 0 12px 40px rgba(20,70,180,.35), inset 0 1px 0 rgba(120,180,255,.18);
+    background:#061632; border:1px solid #1a2d52;
+    box-shadow:0 12px 40px rgba(0,0,0,.35);
     position:relative; overflow:hidden; }
   .brand13::after{ content:""; position:absolute; inset:0; pointer-events:none;
-    background:radial-gradient(520px 200px at 72% -40%, rgba(60,150,255,.28), transparent 60%); }
+    background:radial-gradient(520px 200px at 72% -40%, rgba(255,138,0,.10), transparent 60%); }
   .b13l{ display:flex; align-items:center; gap:15px; position:relative; z-index:1; }
-  .b13logo{ width:56px; height:56px; border-radius:15px; background:linear-gradient(135deg,#1f8bff,#0a4fd0); display:flex; align-items:center; justify-content:center;
-    box-shadow:0 0 22px rgba(40,140,255,.7), inset 0 1px 0 rgba(255,255,255,.35); }
+  .b13logo{ width:56px; height:56px; border-radius:15px; background:#fff; display:flex; align-items:center; justify-content:center;
+    box-shadow:0 0 18px rgba(255,138,0,.35); }
   .b13logo svg{ width:34px; height:34px; }
-  .b13name{ font-size:25px; font-weight:900; color:#fff; letter-spacing:3px; line-height:1; text-shadow:0 0 16px rgba(90,150,255,.5); }
-  .b13name b{ color:var(--cyan); margin-inline-start:8px; text-shadow:0 0 16px rgba(47,240,255,.7); }
+  .b13name{ font-size:25px; font-weight:900; color:#fff; letter-spacing:3px; line-height:1; text-shadow:none; }
+  .b13name b{ color:var(--cyan); margin-inline-start:8px; text-shadow:0 0 14px rgba(255,138,0,.45); }
   .b13tag{ font-size:12px; color:#9cc0f5; margin-top:6px; letter-spacing:.3px; }
   .b13r{ position:relative; z-index:1; text-align:left; }
   .b13chip{ display:inline-flex; align-items:center; gap:8px; padding:8px 15px; border-radius:30px; font-size:12px; font-weight:800;
@@ -68,7 +68,7 @@
     border:1px solid rgba(70,140,240,.32); box-shadow:0 10px 32px rgba(8,22,60,.5), inset 0 1px 0 rgba(255,255,255,.05); }
   .ghead{ display:flex; align-items:center; gap:10px; padding:13px 18px; border-bottom:1px solid rgba(70,140,240,.18); font-size:15px; font-weight:800; color:#cfe0f8; }
   .ghead .gi{ width:30px;height:30px;border-radius:9px; display:flex;align-items:center;justify-content:center; font-size:16px;
-    background:linear-gradient(135deg,#1f6feb,#0a3aa8); box-shadow:0 0 14px rgba(40,120,255,.5); }
+    background:linear-gradient(135deg,#FF8A00,#E07000); box-shadow:0 0 12px rgba(255,138,0,.4); }
   .gbody{ padding:16px 18px; }
 
   /* device card */
@@ -170,14 +170,11 @@
 
     <div class="brand13">
       <div class="b13l">
-        <div class="b13logo">
-          <svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M35 14.5a15 15 0 1 0 0 19" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
-            <circle cx="24" cy="24" r="5.2" fill="#fff"/>
-          </svg>
+        <div class="b13logo" style="background:#fff;padding:5px">
+          <svg style="width:46px;height:46px" viewBox="0 0 260 260" width="100%" height="100%" role="img" aria-label="CENTER POINT"><defs><linearGradient id="b13g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1F63D6"/><stop offset="1" stop-color="#0A2E6E"/></linearGradient><clipPath id="b13f1"><rect x="0" y="150" width="260" height="110"/></clipPath><clipPath id="b13k1"><rect x="0" y="0" width="260" height="150"/></clipPath></defs><path d="M154 104 A64 64 0 1 0 154 196" fill="none" stroke="url(#b13g1)" stroke-width="40" stroke-linecap="butt"/><path d="M170 230 V88 H194 A38 38 0 0 1 194 164 H170" fill="none" stroke="#FFFFFF" stroke-width="58" stroke-linejoin="round"/><path d="M170 230 V88 H194 A38 38 0 0 1 194 164 H170" fill="none" stroke="#E07000" stroke-width="38" stroke-linejoin="round"/></svg>
         </div>
         <div>
-          <div class="b13name">CENTER POINT <b>V13.9</b></div>
+          <div class="b13name">CENTER POINT <b>V13.9.1</b></div>
           <div class="b13tag">Professional Mobile Solutions · برنامج صيانة وإدارة الهواتف الذكي</div>
         </div>
       </div>
@@ -211,7 +208,7 @@
           <div class="tpct" id="hv-pct">جاهز للنقل</div>
           <div class="trow" style="margin-top:12px"><span class="k">⏱ الوقت المتبقي</span><span class="v" id="hv-eta">—</span></div>
           <div class="tbtns">
-            <button class="btn g" onclick="nav('transfer')">▶ بدء النقل</button>
+            <button class="btn" onclick="nav('transfer')">▶ بدء النقل</button>
             <button class="btn ghost" onclick="send('openReport')">📊 التقرير</button>
           </div>
         </div>
@@ -229,7 +226,7 @@
     </div>
 
     <div class="v13foot">
-      <span>● CENTER POINT V13.9 · Professional Edition</span>
+      <span>● CENTER POINT V13.9.1 · Professional Edition</span>
       <span>أداء أعلى · سرعة أكبر · استقرار أفضل</span>
       <span>🐙 zerocoolqi5/center-point</span>
     </div>
@@ -278,7 +275,7 @@
           <button class="btn selall" id="xselall" onclick="xferSelAll()">✓ تحديد الكل</button>
         </div>
         <div class="xbtns">
-          <button class="btn" style="background:#1760d6" onclick="xferRefresh()">🔄 تحديث الأجهزة</button>
+          <button class="btn ghost" onclick="xferRefresh()">🔄 تحديث الأجهزة</button>
           <button class="btn g" onclick="xferStart()">▶ ابدأ النقل</button>
           <button class="btn r" onclick="xferCancel()">✖ إلغاء العملية</button>
           <button class="btn ghost" onclick="send('openReport')">📊 عرض التقرير</button>

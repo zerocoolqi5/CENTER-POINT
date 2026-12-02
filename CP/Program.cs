@@ -192,6 +192,31 @@ namespace CenterPoint
         }
         public static string Q(string s) { return "\"" + s + "\""; }
 
+        // 13.9.1: اقتباس لشِل الجهاز (sh على أندرويد): علامات مفردة، و' تصير '\''
+        // adb shell يجمع الوسائط بمسافات ويعطيها لـ sh بدون أي اقتباس، فلازم نقتبس كل مسار بأنفسنا.
+        public static string Sh(string s) { return "'" + (s ?? "").Replace("'", "'\\''") + "'"; }
+
+        // وسيط واحد لـ CreateProcess (قواعد اقتباس ويندوز: الشرطات المائلة قبل " تُضاعف و" تُهرَّب)
+        public static string WinArg(string s)
+        {
+            s = s ?? "";
+            var sb = new StringBuilder("\"");
+            int bs = 0;
+            foreach (char c in s)
+            {
+                if (c == '\\') { bs++; continue; }
+                if (c == '"') { sb.Append('\\', bs * 2 + 1); sb.Append('"'); bs = 0; continue; }
+                if (bs > 0) { sb.Append('\\', bs); bs = 0; }
+                sb.Append(c);
+            }
+            if (bs > 0) sb.Append('\\', bs * 2);
+            sb.Append('"');
+            return sb.ToString();
+        }
+
+        // وسائط «adb -s SERIAL shell <أمر>»: الأمر البعيد كاملاً يصل لـ adb كوسيط واحد (المسارات داخله مقتبسة بـ Sh)
+        public static string AdbShell(string serial, string remoteCmd) { return "-s " + serial + " shell " + WinArg(remoteCmd); }
+
         // إيجاد adb تلقائياً حتى لو لم يكن في PATH (platform-tools في مجلد المستخدم مثلاً)
         static string _adbExe;
         public static string AdbExe()
@@ -317,7 +342,7 @@ namespace CenterPoint
 
         public static int CountRemote(Device d, string path)
         {
-            var r = Shell.Run("adb", "-s " + d.Id + " shell find " + path + " -type f", 300000);
+            var r = Shell.Run("adb", Shell.AdbShell(d.Id, "find " + Shell.Sh(path) + " -type f"), 300000);
             if (!r.ok) return -1;
             return r.outp.Replace("\r", "").Split('\n').Count(l => !string.IsNullOrWhiteSpace(l));
         }
@@ -523,7 +548,7 @@ namespace CenterPoint
         TextBox repairResult, repMgrResult, repFlResult, repFlPartition, repUnlockResult, repMgrModel;
         string repMgrPath = "", repFlPath = "";
         System.Windows.Forms.Timer monTimer; Button monBtn; Label monStatus; bool monOn; string monLast = "";
-        System.Windows.Forms.Timer perfTimer; string baseTitle = "CENTER POINT TRANSFER V13.9.0 PRO - سنتر بوينت";
+        System.Windows.Forms.Timer perfTimer; string baseTitle = "CENTER POINT TRANSFER V13.9.1 PRO - سنتر بوينت";
 
         // عناصر قسم فحص USB
         Button usbScanBtn, usbToolsBtn, usbSaveBtn;
@@ -644,7 +669,7 @@ namespace CenterPoint
 
         public MainForm()
         {
-            Text = "CENTER POINT TRANSFER V13.9.0 PRO - سنتر بوينت";
+            Text = "CENTER POINT TRANSFER V13.9.1 PRO - سنتر بوينت";
             RightToLeft = RightToLeft.Yes;
             RightToLeftLayout = false;
             ClientSize = new Size(1040, 710);
@@ -697,6 +722,15 @@ namespace CenterPoint
             // تهيئة خادم adb مسبقاً بخيط خلفي كي لا يتأخّر أول كشف للأجهزة
             System.Threading.Tasks.Task.Run(() => { try { Shell.Run("adb", "start-server", 15000); } catch { } });
             Load += (s, e) => { LayoutShell(); Refresh2(); CheckUpdateStartup(); };
+            // 13.9.1: تحذير عند إغلاق البرنامج أثناء عملية نقل/نسخ جارية (الإغلاق يترك ملفات ناقصة على الهاتف)
+            FormClosing += (s, e) =>
+            {
+                if (!opBusy) return;
+                var ans = MessageBox.Show("⚠ هناك عملية جارية: " + opName + "\n\nإغلاق البرنامج الآن يوقفها وقد يترك ملفات ناقصة على الهاتف.\nهل تريد الإغلاق على أي حال؟",
+                    "عملية قيد التنفيذ", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                if (ans != DialogResult.Yes) { e.Cancel = true; return; }
+                try { var c = xferCts; if (c != null) c.Cancel(); } catch { }
+            };
 
             // مراقبة الأداء والذاكرة — يعرض استهلاك الذاكرة في عنوان النافذة
             perfTimer = new System.Windows.Forms.Timer { Interval = 3000 };
@@ -861,7 +895,7 @@ namespace CenterPoint
 
             var footer = new Label
             {
-                Text = "CENTER POINT\nV13.9.0 PRO",
+                Text = "CENTER POINT\nV13.9.1 PRO",
                 ForeColor = Color.FromArgb(120, 140, 180), BackColor = SIDE,
                 Location = new Point(10, 610), Size = new Size(160, 40),
                 TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Arial", 8),
@@ -1597,12 +1631,12 @@ namespace CenterPoint
                     if (d.Kind == "android")
                     {
                         Shell.Run("adb", "-s " + d.Id + " shell mkdir -p /sdcard/DCIM/CenterPoint");
-                        var pr = Shell.Run("adb", "-s " + d.Id + " push " + Shell.Q(local) + " /sdcard/DCIM/CenterPoint/" + name);
+                        var pr = Shell.Run("adb", "-s " + d.Id + " push " + Shell.Q(local) + " " + Shell.Q("/sdcard/DCIM/CenterPoint/" + name));
                         done = pr.ok;
                     }
                     else
                     {
-                        var pr = Shell.Run("pymobiledevice3", "afc push " + Shell.Q(local) + " /DCIM/" + name + " --udid " + d.Id);
+                        var pr = Shell.Run("pymobiledevice3", "afc push " + Shell.Q(local) + " " + Shell.Q("/DCIM/" + name) + " --udid " + d.Id);
                         done = pr.ok;
                     }
                     if (done) ok++; else fail++;
@@ -1693,17 +1727,33 @@ namespace CenterPoint
                     var t0 = DateTime.Now;
                     BkLog(""); BkLog("بدء النسخ الاحتياطي لـ " + d.Model + "  (" + t0.ToString("HH:mm:ss") + ")");
                     BkLog("المجلد: " + root);
+                    // 13.9.1: فحص مساحة الكمبيوتر قبل النسخ الاحتياطي
+                    var bkSizes = new Dictionary<string, long>();
+                    long bkNeed = 0;
+                    foreach (var b0 in BK) { long z = AdbDirBytes(d, b0.dev); bkSizes[b0.dev] = z; if (z > 0) bkNeed += z; }
+                    long bkFree = DriveFreeBytes(root);
+                    if (bkFree >= 0 && bkNeed + 256L * 1024 * 1024 > bkFree)
+                    {
+                        BkLog("⛔ مساحة القرص لا تكفي للنسخة الاحتياطية: المطلوب " + FmtSize(bkNeed) + "  |  المتاح " + FmtSize(bkFree));
+                        BkLog("   اختر مجلداً على قرص آخر أو فرّغ مساحة ثم أعد المحاولة.");
+                        try { Directory.Delete(root, false); } catch { }
+                        string warnMsg = "⛔ مساحة القرص لا تكفي للنسخة الاحتياطية.\n\nالمطلوب: " + FmtSize(bkNeed) + "\nالمتاح: " + FmtSize(bkFree);
+                        try { BeginInvoke(new Action(() => MessageBox.Show(warnMsg, "النسخ الاحتياطي", MessageBoxButtons.OK, MessageBoxIcon.Warning))); } catch { }
+                        return;
+                    }
+                    if (bkFree >= 0) BkLog("✔ فحص المساحة: المطلوب " + FmtSize(bkNeed) + " ضمن المتاح " + FmtSize(bkFree));
                     int i = 0, okFiles = 0, warns = 0;
                     foreach (var b in BK)
                     {
                         i++;
                         BkProg((double)(i - 1) / BK.Length * 100);
-                        var chk = Shell.Run("adb", "-s " + d.Id + " shell ls " + b.dev);
+                        var chk = Shell.Run("adb", Shell.AdbShell(d.Id, "ls " + Shell.Sh(b.dev)));
                         if (!chk.ok || chk.outp.Contains("No such file")) { BkLog("── " + b.disk + " ── غير موجود، تخطّي."); continue; }
                         BkLog("── " + b.disk + " ── جاري النسخ...");
                         string localDir = Path.Combine(root, b.disk);
                         int srcCount = Devices.CountRemote(d, b.dev);
-                        var pr = Shell.Run("adb", "-s " + d.Id + " pull " + b.dev + " " + Shell.Q(localDir), 3600000);
+                        long bkCat; bkSizes.TryGetValue(b.dev, out bkCat);
+                        var pr = Shell.Run("adb", "-s " + d.Id + " pull -a " + Shell.Q(b.dev) + " " + Shell.Q(localDir), CatTimeoutMs(bkCat > 0 ? bkCat : -1));
                         int locCount = Directory.Exists(localDir) ? Directory.GetFiles(localDir, "*", SearchOption.AllDirectories).Length : 0;
                         okFiles += locCount;
                         if (!pr.ok) { BkLog("  ✗ فشل: " + Trim(pr.outp)); warns++; }
@@ -1712,7 +1762,7 @@ namespace CenterPoint
                     }
                     // جهات الاتصال
                     BkLog("── جهات الاتصال ──");
-                    var cr = Shell.Run("adb", "-s " + d.Id + " shell content query --uri content://com.android.contacts/data --where " + Shell.Q("mimetype='vnd.android.cursor.item/phone_v2'") + " --projection display_name:data1");
+                    var cr = Shell.Run("adb", Shell.AdbShell(d.Id, "content query --uri content://com.android.contacts/data --where " + Shell.Sh("mimetype='vnd.android.cursor.item/phone_v2'") + " --projection display_name:data1"));
                     if (cr.ok)
                     {
                         var people = new Dictionary<string, List<string>>();
@@ -1803,7 +1853,7 @@ namespace CenterPoint
                         if (!Directory.Exists(local)) continue;
                         string parent = b.dev.Substring(0, b.dev.LastIndexOf('/'));
                         BkLog("── " + b.disk + " ── جاري الاستعادة...");
-                        Shell.Run("adb", "-s " + d.Id + " shell mkdir -p " + parent);
+                        Shell.Run("adb", Shell.AdbShell(d.Id, "mkdir -p " + Shell.Sh(parent)));
                         var pr = Shell.Run("adb", "-s " + d.Id + " push " + Shell.Q(local) + " " + parent, 3600000);
                         BkLog(pr.ok ? "  ✔ تم" : "  ✗ فشل: " + Trim(pr.outp));
                     }
@@ -1812,7 +1862,7 @@ namespace CenterPoint
                     {
                         BkLog("── جهات الاتصال ──");
                         Shell.Run("adb", "-s " + d.Id + " push " + Shell.Q(vcf) + " /sdcard/Download/CenterPoint_Contacts.vcf");
-                        Shell.Run("adb", "-s " + d.Id + " shell am start -a android.intent.action.VIEW -d file:///sdcard/Download/CenterPoint_Contacts.vcf -t text/x-vcard");
+                        Shell.Run("adb", Shell.AdbShell(d.Id, "am start -a android.intent.action.VIEW -d " + Shell.Sh("file:///sdcard/Download/CenterPoint_Contacts.vcf") + " -t text/x-vcard"));
                         BkLog("  ✔ افتح الهاتف واضغط استيراد.");
                     }
                     BkProg(100);
@@ -2326,7 +2376,12 @@ namespace CenterPoint
             else if (cmd == "openReport") OpenLastReport();
         }
 
-        volatile bool xferCancel;
+        // 13.9.1: رمز إلغاء لكل عملية نقل (بدل علَم مشترك كانت تصفّره العملية الجديدة)
+        System.Threading.CancellationTokenSource xferCts;
+        volatile bool xferRunning;
+        bool xferCancel { get { var c = xferCts; return c != null && c.IsCancellationRequested; } }
+        readonly object xReadFailedLock = new object();
+        readonly List<string> xReadFailed = new List<string>();
         string xLastReport;
         int xTotal, xDone; long xBytes; DateTime xStart;
 
@@ -2349,23 +2404,19 @@ namespace CenterPoint
         }
         void EndOp() { lock (opLock) { opBusy = false; opName = ""; } }
 
-        // إلغاء/استعادة مضمونة: يوقف النقل ويحرّر القفل فوراً حتى لو كان الخيط معلّقاً (مثلاً كتابة MTP محجوبة)
+        // إلغاء النقل (13.9.1): يلغي رمز العملية الجارية فتُقتل عملية adb/pymobiledevice3 الحالية فوراً وتتوقف حلقات MTP.
+        // القفل وزر «ابدأ» يتحرّران فقط عندما تنتهي العملية فعلاً (finally داخل Transfer) — لا تداخل بين عمليتين.
         void CancelTransfer()
         {
-            xferCancel = true;
-            EndOp();   // تحرير القفل فوراً كي لا يبقى عالقاً للأبد
-            try { PostXfer("✖ أُلغيت العملية"); } catch { }
-            try { PostWeb(JsonSerializer.Serialize(new { type = "xdone", status = "✖ أُلغيت العملية", done = 0, toast = "أُلغيت العملية وحُرّر القفل." })); } catch { }
-            try
+            var c = xferCts;
+            if (c == null || !xferRunning)
             {
-                if (btnStart != null)
-                {
-                    if (btnStart.InvokeRequired) btnStart.BeginInvoke(new Action(() => { btnStart.Enabled = true; btnStart.Text = "▶  ابدأ النقل"; }));
-                    else { btnStart.Enabled = true; btnStart.Text = "▶  ابدأ النقل"; }
-                }
+                PostWeb(JsonSerializer.Serialize(new { type = "toast", text = "لا توجد عملية نقل جارية." }));
+                return;
             }
-            catch { }
-            try { CpLog("OP", "أُلغيت عملية النقل يدوياً وحُرّر القفل"); } catch { }
+            try { c.Cancel(); } catch { }
+            try { PostXfer("⏳ جاري الإلغاء… (ننهي العملية الحالية وننظّف الملف الناقص)"); } catch { }
+            try { CpLog("OP", "طلب إلغاء عملية النقل يدوياً"); } catch { }
         }
 
         // يضمن توفّر واجهة الويب: يستخرج النسخة المضمّنة في الـexe (تطابق الإصدار دائماً)،
@@ -2408,7 +2459,7 @@ namespace CenterPoint
             { PostWeb(JsonSerializer.Serialize(new { type = "toast", text = "اختر جهازين مختلفين." })); return; }
             if (cats == null || cats.Count == 0)
             { PostWeb(JsonSerializer.Serialize(new { type = "toast", text = "اختر نوع بيانات واحد على الأقل." })); return; }
-            xferCancel = false;
+            if (xferRunning) { PostWeb(JsonSerializer.Serialize(new { type = "toast", text = "عملية نقل جارية — انتظر انتهاءها أو ألغِها أولاً." })); return; }
             BeginInvoke(new Action(() =>
             {
                 try
@@ -3964,7 +4015,7 @@ namespace CenterPoint
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 try
                 {
-                    File.WriteAllText(dlg.FileName, "CENTER POINT TRANSFER V13.9.0 PRO\r\n" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n\r\n" + content, new UTF8Encoding(true));
+                    File.WriteAllText(dlg.FileName, "CENTER POINT TRANSFER V13.9.1 PRO\r\n" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n\r\n" + content, new UTF8Encoding(true));
                     LogOp("تم حفظ تقرير تشخيص USB");
                     MessageBox.Show("تم حفظ التقرير بنجاح.", "CENTER POINT", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
@@ -4137,7 +4188,7 @@ namespace CenterPoint
             fmPathBox.Text = fmPath; fmStatus.Text = "جاري القراءة..."; fmList.Items.Clear();
             Task.Run(() =>
             {
-                var r = Shell.Run("adb", "-s " + d.Id + " shell ls -1pA " + Shell.Q(fmPath), 60000);
+                var r = Shell.Run("adb", Shell.AdbShell(d.Id, "ls -1pA " + Shell.Sh(fmPath)), 60000);
                 var dirs = new List<string>(); var files = new List<string>();
                 if (r.ok)
                     foreach (var ln in r.outp.Replace("\r", "").Split('\n'))
@@ -4286,7 +4337,8 @@ namespace CenterPoint
                 foreach (var e in safe)
                 {
                     string remote = (fmPath == "/" ? "" : fmPath) + "/" + e.name;
-                    var pr = Shell.Run("adb", "-s " + d.Id + " shell rm -rf " + Shell.Q(remote), 120000);
+                    // 13.9.1: مسار مقتبس لشِل الجهاز — قبلها مجلد اسمه "DCIM old" كان يحذف /sdcard/DCIM كاملاً
+                    var pr = Shell.Run("adb", Shell.AdbShell(d.Id, "rm -rf " + Shell.Sh(remote)), 120000);
                     if (pr.ok) ok++; else fail++;
                 }
                 if (ok > 0) LogOp("حذف " + ok + " عنصر من الهاتف");
@@ -4430,13 +4482,13 @@ namespace CenterPoint
                         long lsz = new FileInfo(localTest).Length;
                         string remote = "/sdcard/.cp_selftest_" + DateTime.Now.Ticks + ".txt";
                         var push = Shell.Run("adb", "-s " + id + " push " + Shell.Q(localTest) + " " + remote, 60000);
-                        var stt = Shell.Run("adb", "-s " + id + " shell stat -c %s " + Shell.Q(remote), 30000);
+                        var stt = Shell.Run("adb", Shell.AdbShell(id, "stat -c %s " + Shell.Sh(remote)), 30000);
                         long rsz = 0; long.TryParse((stt.outp ?? "").Trim(), out rsz);
                         bool verified = push.ok && rsz == lsz && lsz > 0;
                         sb.AppendLine("   الجهاز: " + id);
                         sb.AppendLine("   دفع ملف اختبار: " + (push.ok ? "✔" : "✗ " + Trim(push.outp)));
                         sb.AppendLine("   التحقق بالحجم: " + (verified ? "✔ مطابق (" + rsz + " بايت)" : "✗ غير مطابق (محلي " + lsz + " / بعيد " + rsz + ")"));
-                        var rm = Shell.Run("adb", "-s " + id + " shell rm -f " + Shell.Q(remote), 30000);
+                        var rm = Shell.Run("adb", Shell.AdbShell(id, "rm -f " + Shell.Sh(remote)), 30000);
                         sb.AppendLine("   تنظيف ملف الاختبار: " + (rm.ok ? "✔" : "⚠"));
                         try { File.Delete(localTest); } catch { }
                         sb.AppendLine("   النتيجة: " + (verified ? "✔ النقل السريع والتحقق يعملان بشكل سليم" : "✗ مشكلة — راجع الكيبل/المنفذ/التصريح"));
@@ -4841,17 +4893,19 @@ namespace CenterPoint
 
         // التحقق من اكتمال نسخ الملف في الوجهة (MTP): وجود الاسم + تطابق الحجم.
         // للملفات الكبيرة: نواصل الانتظار ما دام الحجم يكبر (النسخ جارٍ)، ونستسلم فقط بعد توقّف التقدّم.
+        // 13.9.1: الحجم يُقرأ بدقة 64-بت (MtpItemSize) والإلغاء يُحترم فوراً
         bool MtpDestHas(dynamic folder, string name, long expectedSize, int seconds)
         {
             long lastSz = -1; int stall = 0; int maxStall = Math.Max(30, seconds * 2);
             while (stall < maxStall)
             {
+                if (xferCancel) return false;
                 bool found = false; long sz = 0;
                 try
                 {
                     foreach (dynamic it in folder.Items())
                     {
-                        try { if ((string)it.Name == name) { found = true; try { sz = (long)it.Size; } catch { } break; } }
+                        try { if ((string)it.Name == name) { found = true; long z = MtpItemSize(it); if (z >= 0) sz = z; break; } }
                         catch { }
                     }
                 }
@@ -4869,31 +4923,38 @@ namespace CenterPoint
             return false;
         }
 
-        string MtpWaitFile(string dir, string name, int seconds)
+        // انتظار وصول ملف منسوخ (MTP → الكمبيوتر) واكتماله.
+        // 13.9.1: بدل مهلة ثابتة (300 ثانية): نكمل ما دام الحجم يكبر؛ نستسلم إذا تجاوزنا المهلة المحسوبة من الحجم
+        // وتوقّف النمو 30 ثانية، أو توقّف النمو أطول من المهلة، أو تجاوزنا ساعتين. expected>0 = نعرف الحجم المتوقّع.
+        string MtpWaitFile(string dir, string name, int seconds, long expected = -1)
         {
-            // لا يُعتبر الملف جاهزاً بمجرد ظهوره — ننتظر ثبات الحجم في 3 قراءات متتالية
             string path = Path.Combine(dir, name);
             long lastSize = -1;
             int stableReads = 0;
-            int maxReads = Math.Max(2, seconds * 2);
-            for (int i = 0; i < maxReads; i++)
+            var start = DateTime.Now; var lastGrowth = DateTime.Now;
+            while (true)
             {
+                if (xferCancel) return null;
                 try
                 {
                     var info = new FileInfo(path);
                     if (info.Exists)
                     {
                         long size = info.Length;
-                        if (size == lastSize) stableReads++;
-                        else { lastSize = size; stableReads = 0; }
-                        if (stableReads >= 3) return path;
+                        if (size != lastSize) { lastSize = size; stableReads = 0; lastGrowth = DateTime.Now; }
+                        else stableReads++;
+                        if (expected > 0 ? (size == expected && stableReads >= 1) : stableReads >= 3) return path;
                     }
                     else { lastSize = -1; stableReads = 0; }
                 }
                 catch { lastSize = -1; stableReads = 0; }
+                double elapsed = (DateTime.Now - start).TotalSeconds;
+                double idle = (DateTime.Now - lastGrowth).TotalSeconds;
+                if (elapsed > seconds && idle > 30) return null;
+                if (idle > Math.Max(120, seconds)) return null;
+                if (elapsed > 7200) return null;
                 System.Threading.Thread.Sleep(500);
             }
-            return null;
         }
 
         dynamic MtpFindDestFolder(object device)
