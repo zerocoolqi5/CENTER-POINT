@@ -27,6 +27,7 @@ namespace CenterPoint
         public string Kind;   // "android" (ADB) | "ios" (Apple) | "mtp" (أندرويد بدون تصحيح USB)
         public string Id;
         public string Model;
+        public string RawName;   // 13.10: اسم جهاز MTP كما يظهر بويندوز (Model قد يحمل رقم تمييز " #2" للأجهزة المتشابهة)
         public override string ToString()
         {
             string tag = Kind == "ios" ? "🍎" : (Kind == "mtp" ? "📟" : "📱");
@@ -334,7 +335,7 @@ namespace CenterPoint
             while (DateTime.Now < until)
             {
                 var r = Shell.Run("adb", "devices", 10000);
-                if (r.ok && Regex.IsMatch(r.outp, Regex.Escape(d.Id) + @"\s+device")) return true;
+                if (r.ok && Regex.IsMatch(r.outp ?? "", @"(?m)^" + Regex.Escape(d.Id) + @"\s+device\b")) return true;   // 13.10: مطابقة السطر كاملاً
                 System.Threading.Thread.Sleep(1200);
             }
             return false;
@@ -379,12 +380,18 @@ namespace CenterPoint
             {
                 dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
                 dynamic pc = sh.NameSpace(17); // This PC
+                // 13.10 (M7): المعرّف = مسار عنصر الشِل (يحتوي معرّف PnP/USB والسيريال) بدل الاسم الظاهر،
+                // حتى هاتفين من نفس الموديل (مثلاً «Galaxy A14» مرتين) يبقون جهازين مختلفين.
+                var nameCount = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
                 foreach (dynamic it in pc.Items())
                 {
                     bool isF = false; string path = "", nm = "";
                     try { isF = it.IsFolder; path = (string)it.Path; nm = (string)it.Name; } catch { }
                     if (isF && path != null && path.StartsWith("::") && !string.IsNullOrEmpty(nm))
-                        list.Add(new Device { Kind = "mtp", Id = "mtp:" + nm, Model = nm });
+                    {
+                        int n; nameCount.TryGetValue(nm, out n); n++; nameCount[nm] = n;
+                        list.Add(new Device { Kind = "mtp", Id = "mtp:" + path, Model = n > 1 ? nm + " #" + n : nm, RawName = nm });
+                    }
                 }
             }
             catch { }
@@ -548,7 +555,7 @@ namespace CenterPoint
         TextBox repairResult, repMgrResult, repFlResult, repFlPartition, repUnlockResult, repMgrModel;
         string repMgrPath = "", repFlPath = "";
         System.Windows.Forms.Timer monTimer; Button monBtn; Label monStatus; bool monOn; string monLast = "";
-        System.Windows.Forms.Timer perfTimer; string baseTitle = "CENTER POINT TRANSFER V13.9.1 PRO - سنتر بوينت";
+        System.Windows.Forms.Timer perfTimer; string baseTitle = "CENTER POINT TRANSFER V13.10.0 PRO - سنتر بوينت";
 
         // عناصر قسم فحص USB
         Button usbScanBtn, usbToolsBtn, usbSaveBtn;
@@ -669,7 +676,7 @@ namespace CenterPoint
 
         public MainForm()
         {
-            Text = "CENTER POINT TRANSFER V13.9.1 PRO - سنتر بوينت";
+            Text = "CENTER POINT TRANSFER V13.10.0 PRO - سنتر بوينت";
             RightToLeft = RightToLeft.Yes;
             RightToLeftLayout = false;
             ClientSize = new Size(1040, 710);
@@ -853,7 +860,7 @@ namespace CenterPoint
             biReports.Click += (s, e) => ShowPage("reports");
 
             // ===== الزبائن والفواتير =====
-            MakeSideHeader("إدارة المحل", 1108);
+            MakeSideHeader("إدارة المحل (محلي)", 1108);
             biCust = MakeSideButton("👥  الزبائن", 1138);
             biCust.Click += (s, e) => ShowPage("customers");
             biInvoice = MakeSideButton("🧾  الفواتير", 1182);
@@ -865,17 +872,35 @@ namespace CenterPoint
             biBiz = MakeSideButton("📈  التقارير المالية", 1314);
             biBiz.Click += (s, e) => ShowPage("biz");
 
+            // ===== إدارة المحل (موحّد): أقسام لوحة الإدارة على قاعدة البيانات الموحّدة، بنافذة المتجر المعزولة =====
+            MakeSideHeader("إدارة المحل (موحّد)", 1358);
+            biShopPos = MakeSideButton("🧾  نقطة البيع", 1388);
+            biShopPos.Click += (s, e) => StoreGo("pos");
+            Tr(biShopPos, "🧾  نقطة البيع", "🧾  Point of Sale");
+            biShopInvoices = MakeSideButton("📑  الفواتير", 1432);
+            biShopInvoices.Click += (s, e) => StoreGo("invoices");
+            Tr(biShopInvoices, "📑  الفواتير", "📑  Invoices");
+            biShopCustomers = MakeSideButton("👥  الزبائن", 1476);
+            biShopCustomers.Click += (s, e) => StoreGo("customers");
+            Tr(biShopCustomers, "👥  الزبائن", "👥  Customers");
+            biShopStock = MakeSideButton("🏷  المخزون", 1520);
+            biShopStock.Click += (s, e) => StoreGo("stock");
+            Tr(biShopStock, "🏷  المخزون", "🏷  Stock");
+            biShopOrders = MakeSideButton("🛍  الطلبات", 1564);
+            biShopOrders.Click += (s, e) => StoreGo("orders");
+            Tr(biShopOrders, "🛍  الطلبات", "🛍  Orders");
+
             // ===== المتجر الإلكتروني (لوحة إدارة المتجر داخل البرنامج) =====
-            MakeSideHeader("المتجر الإلكتروني", 1358);
-            biStore = MakeSideButton("🛒  إدارة المتجر", 1388);
-            biStore.Click += (s, e) => StoreGo(false);
+            MakeSideHeader("المتجر الإلكتروني", 1608);
+            biStore = MakeSideButton("🛒  إدارة المتجر", 1638);
+            biStore.Click += (s, e) => StoreGo(StoreViewAdmin);
             Tr(biStore, "🛒  إدارة المتجر", "🛒  Store Admin");
-            biStoreRepairs = MakeSideButton("🛠  مركز الصيانة", 1432);
-            biStoreRepairs.Click += (s, e) => StoreGo(true);
+            biStoreRepairs = MakeSideButton("🛠  مركز الصيانة", 1682);
+            biStoreRepairs.Click += (s, e) => StoreGo(StoreViewRepairs);
             Tr(biStoreRepairs, "🛠  مركز الصيانة", "🛠  Maintenance Center");
 
             // ===== الإعدادات =====
-            biSettings = MakeSideButton("⚙  الإعدادات", 1490);
+            biSettings = MakeSideButton("⚙  الإعدادات", 1740);
             biSettings.Click += (s, e) => ShowPage("settings");
 
             Tr(biInfo, "📱  معلومات الجهاز", "📱  Device Info");
@@ -895,7 +920,7 @@ namespace CenterPoint
 
             var footer = new Label
             {
-                Text = "CENTER POINT\nV13.9.1 PRO",
+                Text = "CENTER POINT\nV13.10.0 PRO",
                 ForeColor = Color.FromArgb(120, 140, 180), BackColor = SIDE,
                 Location = new Point(10, 610), Size = new Size(160, 40),
                 TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Arial", 8),
@@ -1035,8 +1060,7 @@ namespace CenterPoint
             if (biSamsung != null) SideActive(biSamsung, name == "samsung");
             if (biFw != null) SideActive(biFw, name == "fw");
             if (biSettings != null) SideActive(biSettings, name == "settings");
-            if (biStore != null) SideActive(biStore, name == "store" && !storeOnRepairs);
-            if (biStoreRepairs != null) SideActive(biStoreRepairs, name == "store" && storeOnRepairs);
+            StoreSideActive(name);
             if (web) { PostWeb(JsonSerializer.Serialize(new { type = "view", name = name })); if (name == "transfer") SendXferDevices(); }
             if (name == "info") LoadInfo();
             if (name == "mtp") MtpDetect();
@@ -1062,10 +1086,11 @@ namespace CenterPoint
                                 string model = Devices.Prop(d, "ro.product.model"); if (string.IsNullOrWhiteSpace(model)) model = d.Model;
                                 int tot = 0, free = 0, pct = 0;
                                 try { var st = Devices.Storage(d); tot = (int)Math.Round(st.tot); free = (int)Math.Round(st.free); pct = st.pct; } catch { }
-                                list.Add(new { kind = "android", model = model, storeTotal = tot, storeFree = free, storePct = pct });
+                                string info = ""; try { info = DeviceInfoLine(d); } catch { }
+                                list.Add(new { id = d.Id, kind = "android", model = model, info = info, storeTotal = tot, storeFree = free, storePct = pct });
                             }
-                            else if (d.Kind == "mtp") list.Add(new { kind = "mtp", model = d.Model + " (MTP)", storeTotal = 0, storeFree = 0, storePct = 0 });
-                            else list.Add(new { kind = "ios", model = d.Model, storeTotal = 0, storeFree = 0, storePct = 0 });
+                            else if (d.Kind == "mtp") list.Add(new { id = d.Id, kind = "mtp", model = d.Model + " (MTP)", info = DeviceInfoLine(d), storeTotal = 0, storeFree = 0, storePct = 0 });
+                            else list.Add(new { id = d.Id, kind = "ios", model = d.Model + " (" + (d.Id.Length > 8 ? d.Id.Substring(0, 8) : d.Id) + ")", info = DeviceInfoLine(d), storeTotal = 0, storeFree = 0, storePct = 0 });
                         }
                         catch (Exception exd) { CpLog("WARN", "جهاز بصفحة النقل: " + exd.Message); }
                     }
@@ -1949,6 +1974,31 @@ namespace CenterPoint
             }
             catch { }
 
+            // 13.10 (M10): backup2 يدوّر افتراضياً على <المجلد>/<UDID الهدف>. نسخة آيفون ثاني (نقل آيفون ← آيفون)
+            // تحتاج «--source <UDID المصدر>» وإلا تفشل الاستعادة. نختار مجلد النسخة (اسمه UDID) الأحدث داخل المجلد.
+            string srcUdid = null;
+            try
+            {
+                var found = new List<(string udid, DateTime t)>();
+                foreach (var sub in Directory.GetDirectories(root))
+                {
+                    string nm = Path.GetFileName(sub);
+                    if (!Regex.IsMatch(nm, @"^[0-9a-fA-F-]{20,}$")) continue;
+                    string mf = Path.Combine(sub, "Manifest.db"), mp = Path.Combine(sub, "Manifest.plist"), inf = Path.Combine(sub, "Info.plist");
+                    string stamp = File.Exists(mp) ? mp : (File.Exists(mf) ? mf : (File.Exists(inf) ? inf : null));
+                    if (stamp == null) continue;   // مو نسخة مكتملة
+                    found.Add((nm, File.GetLastWriteTimeUtc(stamp)));
+                }
+                srcUdid = PickIosBackupSource(found, d.Id);
+            }
+            catch { }
+            if (srcUdid == null)
+            {
+                MessageBox.Show("ما لگينا نسخة آيفون مكتملة داخل المجلد:\n" + root + "\n\nاختار المجلد اللي بي النسخة (CenterPoint_iPhoneBackup_...) وأعد المحاولة.", "استعادة آيفون", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            bool otherPhone = !string.Equals(srcUdid, d.Id, StringComparison.OrdinalIgnoreCase);
+
             if (!BeginOp("النسخ الاحتياطي/الاستعادة")) return;
             bkBackupBtn.Enabled = false; bkRestoreBtn.Enabled = false;
             Task.Run(() =>
@@ -1957,9 +2007,10 @@ namespace CenterPoint
                 {
                     BkLog(""); BkLog("بدء الاستعادة إلى الآيفون " + d.Id);
                     BkLog("المجلد المصدر: " + root);
+                    BkLog(otherPhone ? "النسخة من آيفون ثاني: " + srcUdid + "  (نقل آيفون ← آيفون)" : "النسخة من نفس الآيفون.");
                     BkLog("جاري الاستعادة عبر backup2 ... (لا تفصل الكيبل، وسيعاد التشغيل تلقائياً)");
                     BkProg(10);
-                    var r = Shell.Run("pymobiledevice3", "backup2 restore --system --settings --reboot " + Shell.Q(root) + " --udid " + d.Id, 7200000);
+                    var r = Shell.Run("pymobiledevice3", "backup2 restore --system --settings --reboot " + Shell.Q(root) + (otherPhone ? " --source " + srcUdid : "") + " --udid " + d.Id, 7200000);
                     BkProg(100);
                     if (r.ok)
                     {
@@ -1976,6 +2027,16 @@ namespace CenterPoint
                 catch (Exception ex) { BkLog("خطأ: " + ex.Message); }
                 finally { EndOp(); if (bkBackupBtn.InvokeRequired) bkBackupBtn.BeginInvoke(new Action(() => { bkBackupBtn.Enabled = true; bkRestoreBtn.Enabled = true; })); }
             });
+        }
+
+        // 13.10 (M10): اختيار نسخة الآيفون اللي نستعيدها. إذا أكو نسخة لآيفون ثاني (غير الهدف) ناخذ الأحدث منها
+        // (هذا سيناريو النقل آيفون ← آيفون)، وإلا نسخة الهدف نفسه. null = ماكو نسخة.
+        static string PickIosBackupSource(List<(string udid, DateTime t)> found, string targetUdid)
+        {
+            if (found == null || found.Count == 0) return null;
+            var others = found.Where(x => !string.Equals(x.udid, targetUdid, StringComparison.OrdinalIgnoreCase)).ToList();
+            var pool = others.Count > 0 ? others : found;
+            return pool.OrderByDescending(x => x.t).ThenBy(x => x.udid, StringComparer.OrdinalIgnoreCase).First().udid;
         }
 
         // ============ صفحة نقل التطبيقات (APK) ============
@@ -2351,6 +2412,7 @@ namespace CenterPoint
             if (string.IsNullOrEmpty(raw)) return;
             string cmd = "", page = "", kind = "";
             int src = -1, dst = -1;
+            string srcId = null, dstId = null;   // 13.10: اختيار الأجهزة بالمعرّف (Id) بدل رقم القائمة
             var catList = new List<string>();
             try
             {
@@ -2362,6 +2424,8 @@ namespace CenterPoint
                     if (r.TryGetProperty("kind", out var k)) kind = k.GetString() ?? "";
                     if (r.TryGetProperty("src", out var sv) && sv.ValueKind == JsonValueKind.Number) src = sv.GetInt32();
                     if (r.TryGetProperty("dst", out var dv) && dv.ValueKind == JsonValueKind.Number) dst = dv.GetInt32();
+                    if (r.TryGetProperty("srcId", out var si) && si.ValueKind == JsonValueKind.String) srcId = si.GetString();
+                    if (r.TryGetProperty("dstId", out var di) && di.ValueKind == JsonValueKind.String) dstId = di.GetString();
                     if (r.TryGetProperty("cats", out var ca) && ca.ValueKind == JsonValueKind.Array)
                         foreach (var it in ca.EnumerateArray()) { var sv2 = it.GetString(); if (!string.IsNullOrEmpty(sv2)) catList.Add(sv2); }
                 }
@@ -2370,7 +2434,7 @@ namespace CenterPoint
             if (cmd == "ready" || cmd == "refresh") { Refresh2(); RefreshHome(); }
             else if (cmd == "nav") { string pg = page; BeginInvoke(new Action(() => ShowPage(pg))); }
             else if (cmd == "quick") { RunQuick(kind); }
-            else if (cmd == "startTransfer") StartTransferWeb(src, dst, catList);
+            else if (cmd == "startTransfer") StartTransferWeb(srcId, dstId, src, dst, catList);
             else if (cmd == "cancelTransfer") CancelTransfer();
             else if (cmd == "refreshXfer") { Refresh2(() => SendXferDevices()); }
             else if (cmd == "openReport") OpenLastReport();
@@ -2383,7 +2447,9 @@ namespace CenterPoint
         readonly object xReadFailedLock = new object();
         readonly List<string> xReadFailed = new List<string>();
         string xLastReport;
-        int xTotal, xDone; long xBytes; DateTime xStart;
+        int xTotal, xDone, xOk, xFail; long xBytes; DateTime xStart;
+        // 13.10: التقدّم والوقت المتبقّي بالحجم (بايت) بدل عدد الملفات
+        long xTotalBytes, xDoneBytes;
 
         // قفل عمليات موحّد: يمنع تشغيل عمليتين ثقيلتين على الأجهزة بالتزامن
         readonly object opLock = new object();
@@ -2453,9 +2519,21 @@ namespace CenterPoint
         }
 
         // بدء النقل من واجهة الويب: نضبط عناصر WinForms ثم نشغّل نفس محرّك النقل
-        void StartTransferWeb(int src, int dst, List<string> cats)
+        // 13.10: الواجهة ترسل معرّف الجهاز (Id)؛ رقم القائمة يبقى احتياطاً فقط إذا ما وصل معرّف
+        void StartTransferWeb(string srcId, string dstId, int src, int dst, List<string> cats)
         {
-            if (src < 0 || dst < 0 || src >= devices.Count || dst >= devices.Count || src == dst)
+            if (!string.IsNullOrEmpty(srcId) || !string.IsNullOrEmpty(dstId))
+            {
+                src = string.IsNullOrEmpty(srcId) ? -1 : devices.FindIndex(x => x.Id == srcId);
+                dst = string.IsNullOrEmpty(dstId) ? -1 : devices.FindIndex(x => x.Id == dstId);
+                if (src < 0 || dst < 0)
+                {
+                    PostWeb(JsonSerializer.Serialize(new { type = "toast", text = "الجهاز المختار ما عاد متصل — اضغط «تحديث الأجهزة» واختار من جديد." }));
+                    Refresh2(() => SendXferDevices());
+                    return;
+                }
+            }
+            if (src < 0 || dst < 0 || src >= devices.Count || dst >= devices.Count || src == dst || devices[src].Id == devices[dst].Id)
             { PostWeb(JsonSerializer.Serialize(new { type = "toast", text = "اختر جهازين مختلفين." })); return; }
             if (cats == null || cats.Count == 0)
             { PostWeb(JsonSerializer.Serialize(new { type = "toast", text = "اختر نوع بيانات واحد على الأقل." })); return; }
@@ -2474,15 +2552,43 @@ namespace CenterPoint
         }
 
         // بثّ تقدّم النقل لواجهة الويب (نسبة/سرعة/عدد/وقت متبقٍّ)
+        // 13.10: النسبة والوقت المتبقّي محسوبة بالحجم (ملف فيديو 4 جيجا ما يساوي صورة 2 ميجا)، والعدّاد = الملفات المعالَجة فعلاً
         void PostXfer(string status)
         {
             double secs = (DateTime.Now - xStart).TotalSeconds;
-            double mbps = secs > 0 ? (xBytes / 1048576.0 / secs) : 0;
+            double mbps = secs > 0 ? (xDoneBytes / 1048576.0 / secs) : 0;
             int remaining = xTotal - xDone; if (remaining < 0) remaining = 0;
-            double fps = secs > 0 ? xDone / secs : 0;
-            int etaSec = fps > 0.01 ? (int)(remaining / fps) : 0;
-            int pct = xTotal > 0 ? (int)((double)xDone / xTotal * 100) : 0;
-            PostWeb(JsonSerializer.Serialize(new { type = "xprog", pct = pct, done = xDone, total = xTotal, remaining = remaining, speed = mbps.ToString("0.0"), eta = etaSec, status = status ?? "" }));
+            int etaSec = EtaSeconds(xTotalBytes, xDoneBytes, secs, xTotal, xDone);
+            int pct = ProgressPct(xTotalBytes, xDoneBytes, xTotal, xDone);
+            PostWeb(JsonSerializer.Serialize(new { type = "xprog", pct = pct, done = xDone, ok = xOk, fail = xFail, total = xTotal, remaining = remaining, speed = mbps.ToString("0.0"), eta = etaSec, status = status ?? "" }));
+        }
+
+        // نسبة التقدّم: بالحجم إذا معروف، وإلا بعدد الملفات (ما توصل 100 إلا إذا خلص كل شي)
+        static int ProgressPct(long totalBytes, long doneBytes, int totalFiles, int doneFiles)
+        {
+            double p;
+            if (totalBytes > 0) p = (double)Math.Min(Math.Max(doneBytes, 0), totalBytes) / totalBytes * 100.0;
+            else if (totalFiles > 0) p = (double)Math.Min(Math.Max(doneFiles, 0), totalFiles) / totalFiles * 100.0;
+            else return 0;
+            int v = (int)Math.Floor(p);
+            if (v >= 100 && (doneFiles < totalFiles || (totalBytes > 0 && doneBytes < totalBytes))) v = 99;
+            return Math.Max(0, Math.Min(100, v));
+        }
+
+        // الوقت المتبقّي بالثواني: (الحجم المتبقّي ÷ السرعة الفعلية). 0 = غير معروف بعد
+        static int EtaSeconds(long totalBytes, long doneBytes, double secs, int totalFiles, int doneFiles)
+        {
+            if (secs < 2) return 0;
+            if (totalBytes > 0)
+            {
+                if (doneBytes <= 0) return 0;
+                double rate = doneBytes / secs;
+                double left = Math.Max(0, totalBytes - doneBytes) / rate;
+                return (int)Math.Min(left, 864000);
+            }
+            if (doneFiles <= 0) return 0;
+            double fps = doneFiles / secs;
+            return (int)Math.Min(Math.Max(0, totalFiles - doneFiles) / fps, 864000);
         }
 
         void PostWeb(string json)
@@ -4015,7 +4121,7 @@ namespace CenterPoint
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 try
                 {
-                    File.WriteAllText(dlg.FileName, "CENTER POINT TRANSFER V13.9.1 PRO\r\n" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n\r\n" + content, new UTF8Encoding(true));
+                    File.WriteAllText(dlg.FileName, "CENTER POINT TRANSFER V13.10.0 PRO\r\n" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n\r\n" + content, new UTF8Encoding(true));
                     LogOp("تم حفظ تقرير تشخيص USB");
                     MessageBox.Show("تم حفظ التقرير بنجاح.", "CENTER POINT", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
